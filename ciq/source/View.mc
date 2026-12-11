@@ -17,7 +17,7 @@ class DirecteurView extends WatchUi.DataField {
     var lapV2 = false;         // the device reports what triggered a lap (auto-laps don't count)
     var courseLen = null;
     var alertUntil = 0;
-    const DEBUG = true;
+    const DEBUG = false;
 
     function initialize() {
         DataField.initialize();
@@ -271,7 +271,20 @@ class DirecteurView extends WatchUi.DataField {
             txt(dc, W / 2, y + 14, Graphics.FONT_XTINY, "new plan: applies after this ride", DIM, C);
         }
 
+        // Ride row (when there is room): distance, speed, grade, cadence.
+        if (y + 4 <= H - 120) {
+            var rt = H - 120;
+            var ride = [["km", (f["dist"] / 1000.0).format("%.1f")], ["km/h", (f["speed"] * 3.6).format("%.1f")], ["grade", r0(f["grade"]) + "%"], ["rpm", r0(f["cad"])]];
+            var rw = W / ride.size();
+            hline(dc, rt, W);
+            for (var i = 0; i < ride.size(); i++) {
+                txt(dc, i * rw + rw / 2, rt + 14, Graphics.FONT_XTINY, ride[i][0], DIM, C);
+                txt(dc, i * rw + rw / 2, rt + 40, Graphics.FONT_MEDIUM, ride[i][1], INK, C);
+            }
+        }
+
         // Bottom: NP, AP, kJ, HR.
+        hline(dc, H - 60, W);
         var top = H - 60 > y + 4 ? H - 60 : y + 4;
         var cells = [["NP", r0(f["rideNP"])], ["AP", r0(f["rideAP"])], ["kJ", r0(f["kj"])], ["HR", r0(f["hr"])]];
         var cw = W / cells.size();

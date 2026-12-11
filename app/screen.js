@@ -180,7 +180,19 @@ export function drawScreen(ctx, fr, plan, overlay) {
     hline(ctx, y);
   }
 
+  // Ride row (when there is room): distance, speed, grade, cadence.
+  if (y + 4 <= SCREEN_H - 120) {
+    const ride = [["km", (fr.dist / 1000).toFixed(1)], ["km/h", (fr.speed * 3.6).toFixed(1)], ["grade", `${Math.round(fr.grade)}%`], ["rpm", r0(fr.cad)]];
+    const rt = SCREEN_H - 120, rw = SCREEN_W / ride.length;
+    hline(ctx, rt);
+    ride.forEach(([k, v], i) => {
+      text(ctx, k, i * rw + rw / 2, rt + 18, 12, C.dim, "center");
+      text(ctx, String(v), i * rw + rw / 2, rt + 46, 24, C.ink, "center", "700");
+    });
+  }
+
   // Bottom stats grid.
+  hline(ctx, SCREEN_H - 60);
   const cells = [["NP", r0(fr.rideNP)], ["AP", r0(fr.rideAP)], ["kJ", r0(fr.kj)], ["HR", r0(fr.hr)]];
   const top = Math.max(y + 4, SCREEN_H - 60), cw = SCREEN_W / cells.length;
   cells.forEach(([k, v], i) => {

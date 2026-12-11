@@ -4,7 +4,7 @@
 const ANCHORS = new Set(["course", "dist", "time"]);
 const FLAGS = new Set(["s", "c", "h", "r", "f"]);
 const METRICS = new Set(["w", "hr", "pcp"]);
-const EVENT_TYPES = new Set(["T", "E", "D", "C", "W"]);
+const EVENT_TYPES = new Set(["T", "E", "D", "C", "W", "X"]);
 export const KNOWN_RULES = new Set(["vi", "cap", "fuel", "drink", "ceil", "band"]);
 
 // CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF), over UTF-8 bytes.

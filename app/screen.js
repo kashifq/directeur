@@ -13,6 +13,8 @@ const fmtClock = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = s % 60;
   return `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 };
+// Event badges: letter and colour by DP1 event type (W water/shop, C control, E eat, D drink, T note, X caution).
+const EVENT_BADGE = { W: ["W", "#1d6fd1"], C: ["C", "#7b3fbf"], E: ["E", "#e08a00"], D: ["D", "#1d6fd1"], T: ["i", "#6b6b6b"], X: ["!", "#d62828"] };
 const fmtMin = (s) => (s == null ? "–" : s < 60 ? "<1 min" : `${Math.round(s / 60)} min`);
 const r0 = (v) => (v == null ? "–" : Math.round(v));
 
@@ -160,22 +162,32 @@ export function drawScreen(ctx, fr, plan, overlay) {
   hline(ctx, y);
 
   // Next (294-350): the next band, else the next event, else the plain-water timer. The current band is in the top block.
+  // One line: a type badge, the name (large), and how far or how long (large). Keep in step with ciq/source/View.mc.
   const byTime = plan.anchor === "time";
+  const nextLine = (letter, col, name, when, whenCol = C.ink) => {
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.roundRect(10, y + 10, 36, 36, 8); ctx.fill();
+    text(ctx, letter, 28, y + 36, 22, "#fff", "center", "800");
+    ctx.font = "700 22px system-ui, sans-serif";
+    const ww = when ? ctx.measureText(when).width : 0;
+    let n = name;
+    while (n.length > 1 && ctx.measureText(n).width > SCREEN_W - 56 - ww - 18) n = n.slice(0, -1);
+    text(ctx, n === name ? name : n.slice(0, -1) + "…", 54, y + 36, 22, C.ink, "left", "700");
+    if (when) text(ctx, when, SCREEN_W - 10, y + 36, 22, whenCol, "right", "700");
+  };
   // A band starting soon comes first; a far-off band only when there's no event.
   const bandSoon = fr.nextBand && !b && fr.nextBand.in < (byTime ? 600 : 3000);
   if (bandSoon || (fr.nextBand && !b && !fr.nextEvent)) {
     const nb = fr.nextBand;
-    text(ctx, `NEXT BAND · in ${inPos(nb.in, byTime)}`, 10, y + 22, 12, C.dim);
-    text(ctx, `${(nb.label || "").slice(0, 14)} ${nb.lo}–${nb.hi} ${unitW(nb.metric)}`.trim(), 10, y + 46, 18, C.ink, "left", "700");
+    nextLine("B", C.green, `${nb.label ? nb.label + " " : ""}${nb.lo}–${nb.hi}`, inPos(nb.in, byTime));
   } else if (fr.nextEvent) {
     const e = fr.nextEvent;
-    text(ctx, `NEXT · in ${inPos(e.in, e.unit === "t")}`, 10, y + 22, 12, C.dim);
-    text(ctx, e.text.length > 26 ? e.text.slice(0, 25) + "…" : e.text, 10, y + 46, 17, C.ink, "left", "600");
+    const [letter, col] = EVENT_BADGE[e.type] ?? EVENT_BADGE.T;
+    nextLine(letter, col, e.text, inPos(e.in, e.unit === "t"));
   } else if (fr.drink) {
-    text(ctx, "DRINK (water)", 10, y + 22, 12, C.dim);
-    text(ctx, `in ${fmtMin(fr.drink.inS)}`, 10, y + 46, 18, fr.drink.inS < 60 ? C.blue : C.ink, "left", "700");
+    nextLine("D", C.blue, "Water", fmtMin(fr.drink.inS), fr.drink.inS < 60 ? C.blue : C.ink);
   } else {
-    text(ctx, b ? "NEXT · nothing after this band" : "NEXT · nothing planned", 10, y + 22, 12, C.dim);
+    text(ctx, b ? "nothing after this band" : "nothing planned", 10, y + 34, 15, C.dim);
   }
   y += 56;
 
@@ -194,7 +206,7 @@ export function drawScreen(ctx, fr, plan, overlay) {
 
   // Alert popup (on the device this is DataField.showAlert).
   if (overlay) {
-    const col = overlay.kind === "ate" ? C.green : overlay.kind === "drink" ? C.blue : overlay.level === "warn" ? C.amber : C.ink;
+    const col = overlay.kind === "ate" ? C.green : overlay.kind === "caution" ? C.red : overlay.kind === "drink" ? C.blue : overlay.level === "warn" ? C.amber : C.ink;
     const bx = 14, by = 150, bw = SCREEN_W - 28, bh = 130;
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);

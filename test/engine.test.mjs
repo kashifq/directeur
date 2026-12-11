@@ -123,3 +123,11 @@ test("inside a band, terrain and VI ceilings stand down", () => {
   }
   assert.ok(ceilAt.length > 0 && ceilAt.every((t) => t <= 600 || t > 1200), `ceiling alerts only outside the band: ${ceilAt}`);
 });
+
+test("caution events raise a red Caution alert", () => {
+  const plan = parseDP1(`DP1 x\n@ dist\nE d800 X Gravel descent\nEND\n`).plan;
+  const eng = new Engine(plan);
+  let got = null;
+  for (let t = 1; t <= 200 && !got; t++) got = eng.tick({ dist: t * 8, alt: 10, power: 150, hr: 120, cad: 85 }).alerts.find((a) => a.kind === "caution");
+  assert.deepEqual([got.title, got.text, got.level], ["Caution", "Gravel descent", "warn"]);
+});

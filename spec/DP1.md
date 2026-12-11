@@ -65,7 +65,7 @@ first ride on the device.
 - `E d38200 W Café` fires when the course position reaches 38 200 m; `E t6300 E Gel` fires when `t` reaches 6300.
   A bare number (`E 6300 ...`) uses the plan's anchor: `t` for `time`, `d` otherwise.
 - Fires once, on the first tick where the position is ≥ `at`.
-- `type`: `T` note, `E` eat, `D` drink, `C` control, `W` water/shop.
+- `type`: `T` note, `E` eat, `D` drink, `C` control, `W` water/shop, `X` caution (bad road, junction, descent: a red alert).
 - The field shows the soonest pending event. To compare distance and time events, it converts distance using the average speed so far (6 m/s during the first minute).
 - Events from the rider file and the plan are both used.
 

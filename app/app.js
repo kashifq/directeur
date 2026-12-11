@@ -15,8 +15,8 @@ import { buildProfile, TERRAIN_COL, TERRAIN_LABEL } from "./profile.js";
 
 const $ = (id) => document.getElementById(id);
 const POPUP_S = 8;
-const EVENT_TYPE = { T: "note", E: "eat", D: "drink", C: "control", W: "water" };
-const EVENT_ICON = { note: "✎", eat: "🍌", drink: "💧", control: "⏱", water: "🚰" };
+const EVENT_TYPE = { T: "note", E: "eat", D: "drink", C: "control", W: "water", X: "caution" };
+const EVENT_ICON = { note: "✎", eat: "🍌", drink: "💧", control: "⏱", water: "🚰", caution: "⚠️" };
 const KIND_COLOR = { fuel: "#e08a00", ate: "#1f8a4c", drink: "#1d6fd1", htfu: "#d62828", vispike: "#d62828", ceil: "#d62828", capw: "#d62828", caphr: "#d62828", bandhi: "#d62828", bandlo: "#1d6fd1", band: "#7b3fbf", event: "#7b3fbf" };
 
 const fmtClock = (s) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -188,7 +188,7 @@ let lastNear = null;
 
 // Only alerts you act on or acknowledge pop up; corrections (over/under, ceilings, VI, HTFU) are the top block's colour
 // and, on the Edge, a tone. Keep in step with POPUP_KINDS in ciq/source/View.mc.
-const POPUP_KINDS = new Set(["band", "fuel", "ate", "event", "drink"]);
+const POPUP_KINDS = new Set(["band", "fuel", "ate", "event", "caution", "drink"]);
 function popupAt(alerts, t) {
   for (let i = alerts.length - 1; i >= 0; i--) {
     const a = alerts[i];

@@ -340,7 +340,7 @@ class Engine {
             if (at >= e["at"]) {
                 var tt = e["type"];
                 var title = tt.equals("E") ? "Eat" : tt.equals("D") ? "Drink" : tt.equals("C") ? "Control" : tt.equals("W") ? "Water / shop" : "Note";
-                alert("event", "info", title, e["text"]);
+                if (tt.equals("X")) { alert("caution", "warn", "Caution", e["text"]); } else { alert("event", "info", title, e["text"]); }
             } else {
                 keep.add(e);
             }

@@ -177,7 +177,7 @@ module Dp1 {
                 var at = num(pos);
                 var type = tok[2];
                 if (at == null || at < 0) { err = where + "event needs a position like d38000 or t6300"; break; }
-                if (!(type.equals("T") || type.equals("E") || type.equals("D") || type.equals("C") || type.equals("W"))) { err = where + "unknown event type"; break; }
+                if (!(type.equals("T") || type.equals("E") || type.equals("D") || type.equals("C") || type.equals("W") || type.equals("X"))) { err = where + "unknown event type"; break; }
                 (plan["events"] as Array).add({ "at" => at, "unit" => unit, "type" => type, "text" => restAfter(line, 3), "fired" => false });
             } else if (rec.equals("F")) {
                 var liquid = tok.size() > 1 && tok[1].equals("l");

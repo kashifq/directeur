@@ -44,7 +44,7 @@ const PARAMS = {
 const ANCHORS = { time: "time", distance: "dist", course: "course" };
 const BAND_TYPES = { steady: "s", climb: "c", hard: "h", recover: "r", free: "f" };
 const BAND_METRICS = { watts: "w", hr: "hr", pct_ftp: "pcp" };
-const EVENT_TYPES = { note: "T", eat: "E", drink: "D", control: "C", water: "W" };
+const EVENT_TYPES = { note: "T", eat: "E", drink: "D", control: "C", water: "W", caution: "X" };
 const TOP = ["name", "anchor", "course_length_m", "rider", "rules", "carrying", "bands", "events"];
 
 function editDistance(a, b) {

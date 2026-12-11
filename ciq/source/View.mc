@@ -106,7 +106,7 @@ class DirecteurView extends WatchUi.DataField {
     }
 
     // ---------- drawing ----------
-    const POPUP_KINDS = ["band", "fuel", "ate", "event", "drink"];
+    const POPUP_KINDS = ["band", "fuel", "ate", "event", "caution", "drink"];
     const BLUE_BG = 0xe2eefc, GREEN_BG = 0xe1f4e8;
     const INK = 0x111111, DIM = 0x6b6b6b, LINE = 0xd9d9d9, RED = 0xd62828, RED_BG = 0xfde2e2;
     const AMBER = 0xe08a00, GREEN = 0x1f8a4c, BLUE = 0x1d6fd1;
@@ -271,19 +271,20 @@ class DirecteurView extends WatchUi.DataField {
         var nb = b == null ? f["nextBand"] : null, e = f["nextEvent"], dr = f["drink"];
         var bandSoon = nb != null && nb["in"] < (byTime ? 600 : 3000);
         if (bandSoon || (nb != null && e == null)) {
-            txt(dc, 10, y + 16, Graphics.FONT_XTINY, "NEXT BAND  in " + (byTime ? fmtMin(nb["in"]) : (nb["in"] / 1000.0).format("%.1f") + " km"), DIM, L);
-            txt(dc, 10, y + 40, Graphics.FONT_SMALL, (nb["label"] as String) + " " + nb["lo"] + "-" + nb["hi"] + " " + unitW(nb["metric"]), INK, L);
+            var nm = ((nb["label"] as String).length() > 0 ? nb["label"] + " " : "") + nb["lo"] + "-" + nb["hi"];
+            nextLine(dc, y, W, "B", GREEN, nm, byTime ? fmtMin(nb["in"]) : (nb["in"] / 1000.0).format("%.1f") + " km", INK);
         } else if (e != null) {
-            txt(dc, 10, y + 16, Graphics.FONT_XTINY, "NEXT  in " + (e["unit"].equals("t") ? fmtMin(e["in"]) : (e["in"] / 1000.0).format("%.1f") + " km"), DIM, L);
-            txt(dc, 10, y + 40, Graphics.FONT_SMALL, e["text"], INK, L);
+            var t = e["type"];
+            var letter = t.equals("W") ? "W" : t.equals("C") ? "C" : t.equals("E") ? "E" : t.equals("D") ? "D" : t.equals("X") ? "!" : "i";
+            var col = t.equals("W") || t.equals("D") ? BLUE : t.equals("C") ? 0x7b3fbf : t.equals("E") ? AMBER : t.equals("X") ? RED : DIM;
+            nextLine(dc, y, W, letter, col, e["text"], e["unit"].equals("t") ? fmtMin(e["in"]) : (e["in"] / 1000.0).format("%.1f") + " km", INK);
         } else if (dr != null) {
-            txt(dc, 10, y + 16, Graphics.FONT_XTINY, "DRINK (water)", DIM, L);
-            txt(dc, 10, y + 40, Graphics.FONT_SMALL, "in " + fmtMin(dr["inS"]), dr["inS"] < 60 ? BLUE : INK, L);
+            nextLine(dc, y, W, "D", BLUE, "Water", fmtMin(dr["inS"]), dr["inS"] < 60 ? BLUE : INK);
         } else {
-            txt(dc, 10, y + 16, Graphics.FONT_XTINY, b != null ? "NEXT  nothing after this band" : "NEXT  nothing planned", DIM, L);
+            txt(dc, 10, y + 28, Graphics.FONT_SMALL, b != null ? "nothing after this band" : "nothing planned", DIM, L);
         }
         if (pendingPlan) {
-            txt(dc, W - 10, y + 16, Graphics.FONT_XTINY, "new plan after ride", DIM, R);
+            txt(dc, W - 10, y + 6, Graphics.FONT_XTINY, "new plan after ride", DIM, R);
         }
         y += 56;
 
@@ -291,6 +292,23 @@ class DirecteurView extends WatchUi.DataField {
         grid(dc, [["km/h", (f["speed"] * 3.6).format("%.1f")], ["grade %", r0(f["grade"])], ["rpm", r0(f["cad"])], ["HR", r0(f["hr"])]], y, W);
         var ridden = (f["t"] / 3600) + ":" + ((f["t"] / 60) % 60).format("%02d");
         grid(dc, [["ridden", ridden], ["km", (f["dist"] / 1000.0).format("%.1f")], ["kJ", r0(f["kj"])]], y + 60, W);
+    }
+
+    // The Next row: a type badge, the name (large, trimmed to fit) and how far or how long.
+    function nextLine(dc as Dc, y as Numeric, W as Numeric, letter as String, col as Number, name as String, when as String, whenCol as Number) as Void {
+        dc.setColor(col, col);
+        dc.fillRoundedRectangle(10, y + 10, 36, 36, 8);
+        txt(dc, 28, y + 28, Graphics.FONT_SMALL, letter, 0xffffff, Graphics.TEXT_JUSTIFY_CENTER);
+        var font = Graphics.FONT_MEDIUM;
+        var ww = dc.getTextWidthInPixels(when, font);
+        var room = W - 56 - ww - 18;
+        var n = name;
+        if (dc.getTextWidthInPixels(n, font) > room) {
+            while (n.length() > 1 && dc.getTextWidthInPixels(n + ".", font) > room) { n = n.substring(0, n.length() - 1); }
+            n = n + ".";
+        }
+        txt(dc, 54, y + 28, font, n, INK, Graphics.TEXT_JUSTIFY_LEFT);
+        txt(dc, W - 10, y + 28, font, when, whenCol, Graphics.TEXT_JUSTIFY_RIGHT);
     }
 
     function grid(dc as Dc, cells as Array, top as Numeric, W as Numeric) as Void {
@@ -318,7 +336,7 @@ class DirecteurAlert extends WatchUi.DataFieldAlert {
 
     function onUpdate(dc as Dc) as Void {
         var W = dc.getWidth(), H = dc.getHeight();
-        var col = kind.equals("ate") ? 0x1f8a4c : kind.equals("drink") ? 0x1d6fd1 : level.equals("warn") ? 0xe08a00 : 0x111111;
+        var col = kind.equals("ate") ? 0x1f8a4c : kind.equals("caution") ? 0xd62828 : kind.equals("drink") ? 0x1d6fd1 : level.equals("warn") ? 0xe08a00 : 0x111111;
         dc.setColor(0x111111, 0xffffff);
         dc.clear();
         dc.setColor(col, col);

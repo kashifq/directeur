@@ -237,7 +237,8 @@ export class Engine {
     for (const e of this.pending) {
       if (e.fired || pos(e) < e.at) continue;
       e.fired = true;
-      this.alert(alerts, "event", "info", { T: "Note", E: "Eat", D: "Drink", C: "Control", W: "Water / shop" }[e.type], e.text);
+      if (e.type === "X") this.alert(alerts, "caution", "warn", "Caution", e.text);
+      else this.alert(alerts, "event", "info", { T: "Note", E: "Eat", D: "Drink", C: "Control", W: "Water / shop" }[e.type], e.text);
     }
     this.pending = this.pending.filter((e) => !e.fired);
     // Next event: the soonest, comparing distances via the average speed so far.

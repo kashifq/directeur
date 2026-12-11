@@ -25,7 +25,7 @@ export const RULES = {
     },
   },
   power_cap: { code: "cap", keys: { max_w: "w", max_hr: "hr", average_s: "avg", alert_every_s: "cool" } },
-  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", sip_g: "dose", acknowledge: "ack", remind_every_s: "remind" } },
+  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", gulps_per_drink: "gulps", acknowledge: "ack", remind_every_s: "remind" } },
   drinking: { code: "drink", keys: { every_s: "s" } },
   band_alerts: {
     code: "band",
@@ -273,7 +273,7 @@ const DOCS = {
   "carrying.name": "Shown in the prompt, e.g. Dates.", "carrying.carbs_g": "Carbs in one piece of food, g.",
   "carrying.carbs_g_per_l": "Carbs per litre of a drink mix, g.", "carrying.ml": "Volume of one bottle, ml.", "carrying.count": "How many (pieces or bottles). Default 1.",
   "rider.gulp_ml": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10.",
-  "fueling.sip_g": "Carbs per drink prompt, g. Default 15.",
+  "fueling.gulps_per_drink": "Gulps at each drink prompt. Sets how often you're prompted: the carbs target decides the total. Default 6.",
   "drinking": "Drink prompts on a timer.", "drinking.every_s": "Prompt every this many seconds.",
   "band_alerts": "How firmly power bands are enforced. Always on when the plan has bands; set keys to change the defaults.",
   "band_alerts.tolerance_w": "Leeway beyond a watts band before it counts as out (W). Default 5.",

@@ -387,7 +387,7 @@ export class Engine {
    *  - chunks (no supplies): "Eat g g" every `kj` kJ (or `s` ticks).
    *  - carrying (the plan lists supplies): one carb balance, target = g per kJ (or per tick) of work so far,
    *    minus what you've logged. The next dose comes from whatever you have the most carbs left in:
-   *    a drink dose of about `dose` g, counted in gulps (param gulp, ml), or one piece of food.
+   *    a drink of `gulps` gulps (param gulp, ml each), or one piece of food.
    *    It is prompted once you're 80% of that dose behind.
    * Either way LAP means "yes": it logs the prompt that is due. LAP with nothing due does nothing.
    */
@@ -430,7 +430,7 @@ export class Engine {
         }
         if (best?.kind === "l") {
           const perGulp = (this.gulp * best.gpl) / 1000;
-          const gulps = Math.max(1, Math.min(Math.floor(best.ml / this.gulp), Math.round((c.dose ?? 15) / perGulp)));
+          const gulps = Math.max(1, Math.min(Math.floor(best.ml / this.gulp), c.gulps ?? 6));
           f.dose = { src: best, gulps, g: gulps * perGulp };
         } else f.dose = best ? { src: best, gulps: 0, g: best.g } : null;
         if (f.dose && behind >= 0.8 * f.dose.g) {
@@ -442,7 +442,7 @@ export class Engine {
             if (f.dose.src.kind === "l") f.dose.src.ml -= f.dose.gulps * this.gulp; else f.dose.src.left -= 1;
             f.due = false;
           }
-        } else if (!f.dose && behind >= (c.dose ?? 15) && !f.outAt) {
+        } else if (!f.dose && behind >= 15 && !f.outAt) {
           f.outAt = t;
           this.alert(alerts, "fuel", "warn", "Out of carbs", `${Math.round(behind)} g behind`);
         }

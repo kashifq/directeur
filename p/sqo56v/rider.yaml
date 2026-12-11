@@ -21,5 +21,5 @@ rules:
   fueling:
     carbs_g: 30
     every_kj: 180        # target: 30 g per 180 kJ (~60 g/h at ~100 W average)
-    sip_g: 15            # each drink prompt is about this much
+    gulps_per_drink: 6   # sets how often you're prompted; the target sets the total
 # Plain water is drunk to thirst: not part of the plan.

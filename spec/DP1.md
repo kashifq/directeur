@@ -141,7 +141,7 @@ The rider file and the plan merge key by key, and the plan wins.
 
 ### `fuel`: carbs
 
-`g=30 kj s dose=15 ack=lap remind=300`
+`g=30 kj s gulps=6 ack=lap remind=300`
 
 The target is `g` grams per `kj` kJ of work (or, if `kj` isn't set, per `s` ticks). During a power dropout, kJ are estimated from the average of the last 600 samples.
 
@@ -150,11 +150,11 @@ The target is `g` grams per `kj` kJ of work (or, if `kj` isn't set, per `s` tick
 **With supplies (`F` records): one carb balance.**
 - **Behind** = target so far (`g`/`kj` × kJ ridden) − carbs logged.
 - **Next dose** comes from the supply with the most carbs left. Bottles of the same drink are pooled.
-  - A drink dose is `gulps` = round(`dose` / (`gulp` × g/L / 1000)), at least 1 and no more than is left. It gives `gulps` × `gulp` × g/L / 1000 g. Prompt: "Drink carbs · 6 gulps · 16 g".
+  - A drink dose is `gulps` gulps (no more than is left), giving `gulps` × `gulp` × g/L / 1000 g. Prompt: "Drink carbs · 6 gulps · 16 g". So `gulps` sets how often you're prompted; the target sets the total.
   - A food dose is one piece. Prompt: "Eat Dates · 20 g".
 - **When:** the prompt comes once behind ≥ 0.8 × the next dose.
 - **Logging:** a dose logged with LAP is taken off what's left.
-- **Out of carbs:** when nothing is left and behind ≥ `dose`, one alert "Out of carbs · n g behind".
+- **Out of carbs:** when nothing is left and behind ≥ 15 g, one alert "Out of carbs · n g behind".
 - **Between prompts** the field shows the next dose, kJ (or time) to it, an ETA from the last 600 samples' average (once there are 120), and the carbs left.
 - A plan's supplies replace the rider file's. With no supplies anywhere, the field falls back to chunks.
 
@@ -180,7 +180,7 @@ DP1 Saturday endurance 160 km
 P ftp=190 lt1=140 ring=30 cog=34 wheel=2155 minrpm=60
 R ceil flat=145 climb=160 long=155 pitch=175
 R vi max=1.2
-R fuel g=30 kj=180 dose=15
+R fuel g=30 kj=180 gulps=6
 F l 130 1000 2 Carb mix
 F s 20 4 Dates
 B 72800 0 0 f

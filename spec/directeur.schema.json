@@ -270,9 +270,9 @@
                   "type": "number",
                   "description": "Prompt every this many seconds (instead of kJ)."
                 },
-                "sip_g": {
+                "gulps_per_drink": {
                   "type": "number",
-                  "description": "Carbs per drink prompt, g. Default 15."
+                  "description": "Gulps at each drink prompt. Sets how often you're prompted: the carbs target decides the total. Default 6."
                 },
                 "acknowledge": {
                   "enum": [

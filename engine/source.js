@@ -25,7 +25,7 @@ export const RULES = {
     },
   },
   power_cap: { code: "cap", keys: { max_w: "w", max_hr: "hr", average_s: "avg", alert_every_s: "cool" } },
-  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", gulps_per_drink: "gulps", gulp_ml: "gulp", acknowledge: "ack", remind_every_s: "remind" } },
+  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", gulps_per_drink: "gulps", gulp_ml: "gulp", acknowledge: "ack", remind_every_s: "remind", hold_grade_pct: "holdg", hold_above_pct_ftp: "holdw", hold_max_s: "holdmax" } },
   drinking: { code: "drink", keys: { every_s: "s" } },
   band_alerts: {
     code: "band",
@@ -44,7 +44,7 @@ const PARAMS = {
 const ANCHORS = { time: "time", distance: "dist", course: "course" };
 const BAND_TYPES = { steady: "s", climb: "c", hard: "h", recover: "r", free: "f" };
 const BAND_METRICS = { watts: "w", hr: "hr", pct_ftp: "pcp" };
-const EVENT_TYPES = { note: "T", eat: "E", drink: "D", control: "C", water: "W", caution: "X" };
+const EVENT_TYPES = { note: "T", eat: "E", drink: "D", control: "C", shop: "S", caution: "X" };
 const TOP = ["name", "anchor", "course_length_m", "rider", "rules", "carrying", "bands", "events"];
 
 function editDistance(a, b) {
@@ -279,6 +279,9 @@ const DOCS = {
   "fueling": "Carb prompts by work done (every_kj) or time (every_s). Press LAP when you've eaten.",
   "fueling.carbs_g": "Grams per prompt.", "fueling.every_kj": "Prompt every this many kJ.", "fueling.every_s": "Prompt every this many seconds (instead of kJ).",
   "fueling.acknowledge": "lap: prompt stays until you press LAP. none: prompt and move on.", "fueling.remind_every_s": "Repeat an unacknowledged prompt (s). Default 300.",
+  "fueling.hold_grade_pct": "Hold prompts while the grade is this steep, up or down (%). Default 5.",
+  "fueling.hold_above_pct_ftp": "Hold prompts while 30 s power is over this % of FTP. Default 90.",
+  "fueling.hold_max_s": "A prompt held this long goes out anyway (s). Default 600.",
   carrying: "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { type: drink, name, carbs_g_per_l, ml, count }. Food: { type: food, name, carbs_g, count }.",
   "carrying.type": "drink (a carb mix, in bottles) or food (pieces).",
   "carrying.name": "Shown in the prompt, e.g. Dates.", "carrying.carbs_g": "Carbs in one piece of food, g.",

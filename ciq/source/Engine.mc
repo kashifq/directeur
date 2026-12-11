@@ -142,7 +142,7 @@ class Engine {
     static const DEF_VI = { "max" => 1.2, "win" => 1200, "spike" => 30, "warm" => 600, "cool" => 60, "coast" => 10, "desc" => -2, "gwin" => 30, "stop" => 1.5, "slow" => 4.2, "brake" => 0.35, "nudge" => 8, "nudgecool" => 120 };
     static const DEF_CAP = { "avg" => 10, "cool" => 60 };
     static const DEF_CEIL = { "grade" => 2, "longs" => 300, "pitchg" => 8, "pitchs" => 120, "avg" => 30, "tol" => 5, "cool" => 60, "repeat" => 180 };
-    static const DEF_FUEL = { "g" => 30, "ack" => "lap", "remind" => 300 };
+    static const DEF_FUEL = { "g" => 30, "ack" => "lap", "remind" => 300, "holdg" => 5, "holdw" => 90, "holdmax" => 600 };
     static const DEF_DRINK = { "s" => 1200 };
     static const DEF_BAND = { "tol" => 5, "tolx" => 2, "settle" => 30, "sustain" => 15, "hicool" => 60, "hirepeat" => 180, "locool" => 120, "lorepeat" => 300, "desc" => 1 };
     const MAX_W = 1500.0;
@@ -167,7 +167,7 @@ class Engine {
     // fuel
     var gulp;
     var fSinceJ = 0, fSinceS = 0, fTotJ = 0, fDue = false, fDueAt = null, fLastRemind = null, fPrompts = 0, fEaten = 0, fLogged = 0.0d;
-    var fDose = null, fOutAt = null, pools = null;
+    var fDose = null, fOutAt = null, pools = null, fClearS = 15, fWaitS = 0;
     var drinkSince = 0, drinkPrompts = 0;
     var alerts as Array = [];
     var inBandNow = false;
@@ -339,7 +339,7 @@ class Engine {
             var at = e["unit"].equals("t") ? t : dpos;
             if (at >= e["at"]) {
                 var tt = e["type"];
-                var title = tt.equals("E") ? "Eat" : tt.equals("D") ? "Drink" : tt.equals("C") ? "Control" : tt.equals("W") ? "Water / shop" : "Note";
+                var title = tt.equals("E") ? "Eat" : tt.equals("D") ? "Drink" : tt.equals("C") ? "Control" : tt.equals("S") ? "Shop" : "Note";
                 if (tt.equals("X")) { alert("caution", "warn", "Caution", e["text"]); } else { alert("event", "info", title, e["text"]); }
             } else {
                 keep.add(e);
@@ -536,6 +536,11 @@ class Engine {
         fSinceJ += j; fTotJ += j; fSinceS++;
         var byKj = c["kj"] != null;
         var ack = "lap".equals(c["ack"]);
+        // Hold prompts while you're busy (steep up or down, or working hard); prompt 15 s after it eases.
+        // A prompt held `holdmax` s goes out anyway (a long steep climb still needs fuel).
+        var gr = frame["grade"];
+        var busy = (gr >= c["holdg"] || gr <= -c["holdg"]) || (ftp != null && !frame["powerMissing"] && frame["p30"] > (c["holdw"] / 100.0) * ftp);
+        fClearS = busy ? 0 : fClearS + 1;
 
         if (lap && ack && fDue) {
             fEaten++;
@@ -546,7 +551,7 @@ class Engine {
             } else {
                 fLogged += c["g"];
             }
-            fSinceJ = 0; fSinceS = 0; fDue = false; fDueAt = null; fLastRemind = null;
+            fSinceJ = 0; fSinceS = 0; fDue = false; fDueAt = null; fLastRemind = null; fWaitS = 0;
             alerts.add({ "t" => t, "kind" => "ate", "level" => "info", "title" => "Logged", "text" => d != null ? Math.round(d["g"]).toNumber() + " g · " + d["src"]["name"] : c["g"] + " g carbs" });
         }
 
@@ -576,16 +581,16 @@ class Engine {
                 } else {
                     fDose = null;
                 }
-                if (fDose != null && behind >= 0.8 * fDose["g"]) {
+                if (gate(fDose != null && behind >= 0.8 * fDose["g"])) {
                     fPrompts++;
                     if (ack) { fDue = true; fDueAt = t; fLastRemind = t; }
                     alert("fuel", "warn", promptTitle(fDose), promptText(fDose));
                     if (!ack) { fEaten++; fLogged += fDose["g"]; take(fDose); }
-                } else if (fDose == null && behind >= 15 && fOutAt == null) {
+                } else if (gate(fDose == null && behind >= 15 && fOutAt == null)) {
                     fOutAt = t;
                     alert("fuel", "warn", "Out of carbs", rnd(behind) + " g behind");
                 }
-            } else if (t - fLastRemind >= c["remind"]) {
+            } else if (gate(t - fLastRemind >= c["remind"])) {
                 fLastRemind = t;
                 alert("fuel", "warn", promptTitle(fDose), "Overdue " + rnd((t - fDueAt) / 60.0) + " min · " + promptText(fDose));
             }
@@ -611,12 +616,12 @@ class Engine {
 
         // Chunks.
         var reached = byKj ? fSinceJ >= c["kj"] * 1000 : fSinceS >= c["s"];
-        if (reached && !fDue) {
+        if (!fDue && gate(reached)) {
             fPrompts++;
             if (ack) { fDue = true; fDueAt = t; fLastRemind = t; }
             else { fSinceJ = 0; fSinceS = 0; fEaten++; fLogged += c["g"]; }
             alert("fuel", "warn", "Eat " + c["g"] + " g", ack ? "Press LAP when done" : "");
-        } else if (fDue && t - fLastRemind >= c["remind"]) {
+        } else if (fDue && gate(t - fLastRemind >= c["remind"])) {
             fLastRemind = t;
             alert("fuel", "warn", "Eat " + c["g"] + " g", "Overdue " + rnd((t - fDueAt) / 60.0) + " min, press LAP when done");
         }
@@ -631,6 +636,14 @@ class Engine {
     // Math.round as JS does it (half up), as a whole number.
     function rnd(x as Numeric) as Number {
         return Math.floor(x + 0.5).toNumber();
+    }
+
+    // A wanted fuel prompt goes out once you're settled, or after waiting `holdmax` s.
+    function gate(wanted as Boolean) as Boolean {
+        if (!wanted) { return false; }
+        if (fClearS >= 15 || fWaitS >= fuel["holdmax"]) { fWaitS = 0; return true; }
+        fWaitS++;
+        return false;
     }
 
     function take(d as Dictionary) as Void {

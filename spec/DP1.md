@@ -62,10 +62,10 @@ first ride on the device.
 
 ## Events
 
-- `E d38200 W Café` fires when the course position reaches 38 200 m; `E t6300 E Gel` fires when `t` reaches 6300.
+- `E d38200 S Café` fires when the course position reaches 38 200 m; `E t6300 E Gel` fires when `t` reaches 6300.
   A bare number (`E 6300 ...`) uses the plan's anchor: `t` for `time`, `d` otherwise.
 - Fires once, on the first tick where the position is ≥ `at`.
-- `type`: `T` note, `E` eat, `D` drink, `C` control, `W` water/shop, `X` caution (bad road, junction, descent: a red alert).
+- `type`: `T` note, `E` eat, `D` drink, `C` control, `S` shop, `X` caution (bad road, junction, descent: a red alert).
 - The field shows the soonest pending event. To compare distance and time events, it converts distance using the average speed so far (6 m/s during the first minute).
 - Events from the rider file and the plan are both used.
 
@@ -141,9 +141,11 @@ The rider file and the plan merge key by key, and the plan wins.
 
 ### `fuel`: carbs
 
-`g=30 kj s gulps=6 gulp=20 ack=lap remind=300`
+`g=30 kj s gulps=6 gulp=20 ack=lap remind=300 holdg=5 holdw=90 holdmax=600`
 
 The target is `g` grams per `kj` kJ of work (or, if `kj` isn't set, per `s` ticks). During a power dropout, kJ are estimated from the average of the last 600 samples.
+
+**Not while you're busy.** Prompts, reminders and "Out of carbs" are held while the 30-sample grade is ≥ `holdg` % up or down, or the 30-sample power is over `holdw` % of `ftp`. They go out once you've been clear of both for 15 s, or after waiting `holdmax` s whatever the terrain.
 
 **LAP means "yes".** With `ack=lap` (the default), a prompt stays due until you press LAP, which logs it. Until then there's a reminder every `remind` s ("Overdue n min"). LAP with nothing due does nothing. With `ack=none`, every prompt is counted as taken straight away.
 
@@ -186,6 +188,6 @@ F s 20 4 Dates
 B 72800 0 0 f
 B 7200 150 160 c w Sally Gap
 E t5400 T Check bottles
-E d61200 W Café, Roundwood
+E d61200 S Café, Roundwood
 END 0000
 ```

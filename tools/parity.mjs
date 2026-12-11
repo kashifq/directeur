@@ -17,7 +17,7 @@ F l 130 1000 1 Carb mix
 F s 20 4 Dates
 B 9000 0 0 f
 B 3000 150 160 c w Test climb
-E d20000 W Shop
+E d20000 S Shop
 E t1800 T Half hour
 END
 `;

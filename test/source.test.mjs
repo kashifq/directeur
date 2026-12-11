@@ -32,9 +32,9 @@ test("typos are errors with a suggestion", () => {
 });
 
 test("events carry their own position: places by km, times by minute, in any plan", () => {
-  const { text, errors } = compileYaml("anchor: time\nevents:\n  - { at_km: 38.2, type: water, text: Café }\n  - { at_min: 180, type: eat, text: Caffeine gel }\n");
+  const { text, errors } = compileYaml("anchor: time\nevents:\n  - { at_km: 38.2, type: shop, text: Café }\n  - { at_min: 180, type: eat, text: Caffeine gel }\n");
   assert.deepEqual(errors, []);
-  assert.deepEqual(text.split("\n").filter((l) => /^E /.test(l)), ["E d38200 W Café", "E t10800 E Caffeine gel"]);
+  assert.deepEqual(text.split("\n").filter((l) => /^E /.test(l)), ["E d38200 S Café", "E t10800 E Caffeine gel"]);
   assert.match(compileYaml("events:\n  - { at_km: 1, at_min: 2, text: x }\n").errors[0], /not both/);
 });
 
@@ -58,7 +58,7 @@ test("engine: distance events fire by distance even in a time plan; bands announ
 bands:
   - { from_km: 1, to_km: 3, low: 150, high: 160, type: climb, label: Test climb }
 events:
-  - { at_km: 2, type: water, text: Tap }
+  - { at_km: 2, type: shop, text: Tap }
 `).text).plan;
   // 5 m/s, 140 W for 4 km, but 200 W between km 2 and 3 (above the band)
   const samples = Array.from({ length: 800 }, (_, i) => ({ dist: i * 5, power: i * 5 >= 2000 && i * 5 < 3000 ? 200 : 140, hr: 130, alt: 100 }));

@@ -8,7 +8,7 @@ import Toybox.Test;
 (:test)
 module ParityTest {
     const RIDER = "DP1 Parity rider\nP ftp=190 ring=30 cog=34 wheel=2155 minrpm=60\nR ceil flat=145 climb=160 long=155 pitch=175\nR vi max=1.2 win=600 warm=300\nR fuel g=30 kj=180 gulps=6 gulp=20\nEND\n";
-    const PLAN = "DP1 Parity plan\n@ dist\nF l 130 1000 1 Carb mix\nF s 20 4 Dates\nB 9000 0 0 f\nB 3000 150 160 c w Test climb\nE d20000 W Shop\nE t1800 T Half hour\nEND\n";
+    const PLAN = "DP1 Parity plan\n@ dist\nF l 130 1000 1 Carb mix\nF s 20 4 Dates\nB 9000 0 0 f\nB 3000 150 160 c w Test climb\nE d20000 S Shop\nE t1800 T Half hour\nEND\n";
 
     (:test)
     function parity(logger as Logger) as Boolean {

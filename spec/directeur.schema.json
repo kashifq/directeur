@@ -284,6 +284,18 @@
                 "remind_every_s": {
                   "type": "number",
                   "description": "Repeat an unacknowledged prompt (s). Default 300."
+                },
+                "hold_grade_pct": {
+                  "type": "number",
+                  "description": "Hold prompts while the grade is this steep, up or down (%). Default 5."
+                },
+                "hold_above_pct_ftp": {
+                  "type": "number",
+                  "description": "Hold prompts while 30 s power is over this % of FTP. Default 90."
+                },
+                "hold_max_s": {
+                  "type": "number",
+                  "description": "A prompt held this long goes out anyway (s). Default 600."
                 }
               }
             },
@@ -524,7 +536,8 @@
               "eat",
               "drink",
               "control",
-              "water"
+              "shop",
+              "caution"
             ]
           },
           "text": {

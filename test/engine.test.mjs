@@ -131,3 +131,16 @@ test("caution events raise a red Caution alert", () => {
   for (let t = 1; t <= 200 && !got; t++) got = eng.tick({ dist: t * 8, alt: 10, power: 150, hr: 120, cad: 85 }).alerts.find((a) => a.kind === "caution");
   assert.deepEqual([got.title, got.text, got.level], ["Caution", "Gravel descent", "warn"]);
 });
+
+test("fuel prompts wait while you're on a steep pitch, then go out once settled", () => {
+  const plan = parseDP1(`DP1 x\n@ time\nP ftp=190\nR fuel g=30 s=600\nEND\n`).plan;
+  const eng = new Engine(plan);
+  let alt = 100, dist = 0, firstAt = null;
+  for (let t = 1; t <= 1500 && firstAt === null; t++) {
+    const steep = t >= 500 && t < 800;           // 8% from 500 s to 800 s
+    dist += 4; if (steep) alt += 0.32;
+    const f = eng.tick({ dist, alt, power: 150, hr: 130, cad: 80 });
+    if (f.alerts.some((a) => a.kind === "fuel")) firstAt = t;
+  }
+  assert.ok(firstAt > 800 && firstAt < 860, `prompt after the pitch, got ${firstAt}`);
+});

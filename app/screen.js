@@ -13,8 +13,8 @@ const fmtClock = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = s % 60;
   return `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 };
-// Event badges: letter and colour by DP1 event type (W water/shop, C control, E eat, D drink, T note, X caution).
-const EVENT_BADGE = { W: ["W", "#1d6fd1"], C: ["C", "#7b3fbf"], E: ["E", "#e08a00"], D: ["D", "#1d6fd1"], T: ["i", "#6b6b6b"], X: ["!", "#d62828"] };
+// Event badges: letter and colour by DP1 event type (S shop, C control, E eat, D drink, T note, X caution).
+const EVENT_BADGE = { S: ["S", "#0f7c8c"], C: ["C", "#7b3fbf"], E: ["E", "#e08a00"], D: ["D", "#1d6fd1"], T: ["i", "#6b6b6b"], X: ["!", "#d62828"] };
 const fmtMin = (s) => (s == null ? "–" : s < 60 ? "<1 min" : `${Math.round(s / 60)} min`);
 const r0 = (v) => (v == null ? "–" : Math.round(v));
 

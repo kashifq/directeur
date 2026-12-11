@@ -275,8 +275,8 @@ class DirecteurView extends WatchUi.DataField {
             nextLine(dc, y, W, "B", GREEN, nm, byTime ? fmtMin(nb["in"]) : (nb["in"] / 1000.0).format("%.1f") + " km", INK);
         } else if (e != null) {
             var t = e["type"];
-            var letter = t.equals("W") ? "W" : t.equals("C") ? "C" : t.equals("E") ? "E" : t.equals("D") ? "D" : t.equals("X") ? "!" : "i";
-            var col = t.equals("W") || t.equals("D") ? BLUE : t.equals("C") ? 0x7b3fbf : t.equals("E") ? AMBER : t.equals("X") ? RED : DIM;
+            var letter = t.equals("S") ? "S" : t.equals("C") ? "C" : t.equals("E") ? "E" : t.equals("D") ? "D" : t.equals("X") ? "!" : "i";
+            var col = t.equals("S") ? 0x0f7c8c : t.equals("D") ? BLUE : t.equals("C") ? 0x7b3fbf : t.equals("E") ? AMBER : t.equals("X") ? RED : DIM;
             nextLine(dc, y, W, letter, col, e["text"], e["unit"].equals("t") ? fmtMin(e["in"]) : (e["in"] / 1000.0).format("%.1f") + " km", INK);
         } else if (dr != null) {
             nextLine(dc, y, W, "D", BLUE, "Water", fmtMin(dr["inS"]), dr["inS"] < 60 ? BLUE : INK);

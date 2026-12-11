@@ -5,7 +5,7 @@ const DEFAULTS = {
   vi: { max: 1.2, win: 1200, spike: 30, warm: 600, cool: 60, coast: 10, desc: -2, gwin: 30, stop: 1.5, slow: 4.2, brake: 0.35, nudge: 8, nudgecool: 120 },
   cap: { avg: 10, cool: 60 },
   ceil: { grade: 2, longs: 300, pitchg: 8, pitchs: 120, avg: 30, tol: 5, cool: 60, repeat: 180 },
-  fuel: { g: 30, ack: "lap", remind: 300 },
+  fuel: { g: 30, ack: "lap", remind: 300, holdg: 5, holdw: 90, holdmax: 600 },
   drink: { s: 1200 },
   band: { tol: 5, tolx: 2, settle: 30, sustain: 15, hicool: 60, hirepeat: 180, locool: 120, lorepeat: 300, desc: 1 },
 };
@@ -100,7 +100,7 @@ export class Engine {
     this.gulp = this.fuel?.gulp ?? 20; // ml per gulp: drink prompts are counted in gulps
     this.fuelState = {
       sinceJ: 0, sinceS: 0, totJ: 0, due: false, dueAt: null, lastRemind: null, prompts: 0, eaten: 0, logged: 0, delays: [],
-      dose: null, outAt: null,
+      dose: null, outAt: null, clearS: 15, waitS: 0,
       // Carrying mode: what's left of each supply (bottles pooled per drink).
       pools: plan.supplies?.length ? plan.supplies.map((x) => (x.kind === "l" ? { ...x, ml: x.ml * x.count } : { ...x, left: x.count })) : null,
     };
@@ -238,7 +238,7 @@ export class Engine {
       if (e.fired || pos(e) < e.at) continue;
       e.fired = true;
       if (e.type === "X") this.alert(alerts, "caution", "warn", "Caution", e.text);
-      else this.alert(alerts, "event", "info", { T: "Note", E: "Eat", D: "Drink", C: "Control", W: "Water / shop" }[e.type], e.text);
+      else this.alert(alerts, "event", "info", { T: "Note", E: "Eat", D: "Drink", C: "Control", S: "Shop" }[e.type], e.text);
     }
     this.pending = this.pending.filter((e) => !e.fired);
     // Next event: the soonest, comparing distances via the average speed so far.
@@ -415,6 +415,16 @@ export class Engine {
     f.sinceS += 1;
     const byKj = c.kj !== undefined;
     const ack = c.ack === "lap";
+    // Hold prompts while you're busy (steep up or down, or working hard); prompt 15 s after it eases.
+    // A prompt held `holdmax` s goes out anyway (a long steep climb still needs fuel).
+    const busy = Math.abs(frame.grade) >= c.holdg || (this.ftp != null && !frame.powerMissing && frame.p30 > (c.holdw / 100) * this.ftp);
+    f.clearS = busy ? 0 : f.clearS + 1;
+    const gate = (wanted) => {
+      if (!wanted) return false;
+      if (f.clearS >= 15 || f.waitS >= c.holdmax) { f.waitS = 0; return true; }
+      f.waitS += 1;
+      return false;
+    };
 
     if (lap && ack && f.due) {
       f.eaten += 1;
@@ -424,7 +434,7 @@ export class Engine {
         f.logged += d.g;
         if (d.src.kind === "l") d.src.ml -= d.gulps * this.gulp; else d.src.left -= 1;
       } else f.logged += c.g;
-      f.sinceJ = 0; f.sinceS = 0; f.due = false; f.dueAt = null; f.lastRemind = null;
+      f.sinceJ = 0; f.sinceS = 0; f.due = false; f.dueAt = null; f.lastRemind = null; f.waitS = 0;
       alerts.push({ t, kind: "ate", level: "info", title: "Logged", text: d ? `${Math.round(d.g)} g · ${d.src.name}` : `${c.g} g carbs` });
     }
 
@@ -449,7 +459,7 @@ export class Engine {
           const gulps = Math.max(1, Math.min(Math.floor(best.ml / this.gulp), c.gulps ?? 6));
           f.dose = { src: best, gulps, g: gulps * perGulp };
         } else f.dose = best ? { src: best, gulps: 0, g: best.g } : null;
-        if (f.dose && behind >= 0.8 * f.dose.g) {
+        if (gate(f.dose && behind >= 0.8 * f.dose.g)) {
           f.prompts += 1;
           if (ack) { f.due = true; f.dueAt = t; f.lastRemind = t; }
           this.alert(alerts, "fuel", "warn", promptTitle(f.dose), promptText(f.dose));
@@ -458,11 +468,11 @@ export class Engine {
             if (f.dose.src.kind === "l") f.dose.src.ml -= f.dose.gulps * this.gulp; else f.dose.src.left -= 1;
             f.due = false;
           }
-        } else if (!f.dose && behind >= 15 && !f.outAt) {
+        } else if (gate(!f.dose && behind >= 15 && !f.outAt)) {
           f.outAt = t;
           this.alert(alerts, "fuel", "warn", "Out of carbs", `${Math.round(behind)} g behind`);
         }
-      } else if (t - f.lastRemind >= c.remind) {
+      } else if (gate(t - f.lastRemind >= c.remind)) {
         f.lastRemind = t;
         this.alert(alerts, "fuel", "warn", promptTitle(f.dose), `Overdue ${Math.round((t - f.dueAt) / 60)} min · ${promptText(f.dose)}`);
       }
@@ -481,12 +491,12 @@ export class Engine {
 
     // ---- chunks mode ----
     const reached = byKj ? f.sinceJ >= c.kj * 1000 : f.sinceS >= c.s;
-    if (reached && !f.due) {
+    if (!f.due && gate(reached)) {
       f.prompts += 1;
       if (ack) { f.due = true; f.dueAt = t; f.lastRemind = t; }
       else { f.sinceJ = 0; f.sinceS = 0; f.eaten += 1; f.logged += c.g; }
       this.alert(alerts, "fuel", "warn", `Eat ${c.g} g`, ack ? "Press LAP when done" : "");
-    } else if (f.due && t - f.lastRemind >= c.remind) {
+    } else if (f.due && gate(t - f.lastRemind >= c.remind)) {
       f.lastRemind = t;
       this.alert(alerts, "fuel", "warn", `Eat ${c.g} g`, `Overdue ${Math.round((t - f.dueAt) / 60)} min, press LAP when done`);
     }

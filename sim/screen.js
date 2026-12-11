@@ -1,0 +1,170 @@
+// Draws what the Directeur field shows on an Edge 1040 (282 x 470), for one engine frame.
+// The Monkey C renderer should follow this layout.
+
+export const SCREEN_W = 282, SCREEN_H = 470;
+
+const C = {
+  bg: "#ffffff", ink: "#111111", dim: "#6b6b6b", line: "#d9d9d9",
+  red: "#d62828", redBg: "#fde2e2", amber: "#e08a00", amberBg: "#fff1d6",
+  green: "#1f8a4c", greenBg: "#e1f4e8", blue: "#1d6fd1", blueBg: "#e2eefc",
+};
+
+const fmtClock = (s) => {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = s % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+};
+const fmtMin = (s) => (s == null ? "–" : s < 60 ? "<1 min" : `${Math.round(s / 60)} min`);
+const r0 = (v) => (v == null ? "–" : Math.round(v));
+
+function text(ctx, s, x, y, size, color = C.ink, align = "left", weight = "600") {
+  ctx.font = `${weight} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = "alphabetic";
+  ctx.fillText(s, x, y);
+}
+
+function hline(ctx, y) {
+  ctx.fillStyle = C.line;
+  ctx.fillRect(0, y, SCREEN_W, 1);
+}
+
+/**
+ * @param ctx 2D context already scaled to SCREEN_W x SCREEN_H
+ * @param fr engine frame
+ * @param plan parsed plan
+ * @param overlay most recent alert to show as a popup, or null
+ */
+export function drawScreen(ctx, fr, plan, overlay) {
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  if (!fr) { text(ctx, "No data", SCREEN_W / 2, SCREEN_H / 2, 18, C.dim, "center"); return; }
+
+  // Header: plan name and elapsed timer time.
+  ctx.fillStyle = "#222";
+  ctx.fillRect(0, 0, SCREEN_W, 26);
+  const name = plan?.name || "Directeur";
+  text(ctx, name.length > 24 ? name.slice(0, 23) + "…" : name, 8, 18, 13, "#fff", "left", "600");
+  text(ctx, fmtClock(fr.t), SCREEN_W - 8, 18, 13, "#fff", "right", "600");
+
+  // Power block.
+  let y = 26;
+  const spike = fr.viState === "spike" || (fr.capW && fr.p10 > fr.capW);
+  const pbg = fr.powerMissing ? "#eee" : spike ? C.redBg : fr.viState === "over" ? C.amberBg : C.bg;
+  ctx.fillStyle = pbg;
+  ctx.fillRect(0, y, SCREEN_W, 124);
+  text(ctx, "30s POWER", 10, y + 20, 12, C.dim);
+  if (fr.powerMissing) {
+    text(ctx, "––", 10, y + 92, 72, C.dim, "left", "700");
+    text(ctx, "no power", SCREEN_W - 10, y + 60, 15, C.dim, "right");
+  } else {
+    text(ctx, String(r0(fr.p30)), 10, y + 92, 76, spike ? C.red : C.ink, "left", "700");
+    ctx.font = `700 76px system-ui, sans-serif`;
+    const w = ctx.measureText(String(r0(fr.p30))).width;
+    text(ctx, "W", 14 + w, y + 92, 22, C.dim);
+    // Right column: ceiling or VI status.
+    const rx = SCREEN_W - 10;
+    if (fr.ceiling != null) {
+      text(ctx, "ceiling", rx, y + 42, 12, C.dim, "right");
+      text(ctx, `≤ ${fr.ceiling}`, rx, y + 70, 28, spike ? C.red : C.ink, "right", "700");
+    } else if (fr.viState === "over") {
+      text(ctx, fr.viCause === "coast" ? "keep" : "smooth", rx, y + 52, 18, C.amber, "right", "700");
+      text(ctx, fr.viCause === "coast" ? "pedalling" : "it out", rx, y + 74, 18, C.amber, "right", "700");
+    } else if (fr.viState === "warm") {
+      text(ctx, "warming up", rx, y + 60, 14, C.dim, "right");
+    }
+    if (fr.capW) text(ctx, `cap ${fr.capW}`, rx, y + 112, 13, C.dim, "right");
+  }
+  y += 124;
+  hline(ctx, y);
+
+  // VI row.
+  const viCol = (v) => (v == null ? C.dim : v > (plan?.rules?.vi?.max ?? 1.2) ? C.amber : C.green);
+  text(ctx, "VI 20m", 10, y + 22, 12, C.dim);
+  text(ctx, fr.winVI == null ? "–" : fr.winVI.toFixed(2), 10, y + 48, 26, viCol(fr.winVI), "left", "700");
+  text(ctx, "VI ride", 104, y + 22, 12, C.dim);
+  text(ctx, fr.rideVI == null ? "–" : fr.rideVI.toFixed(2), 104, y + 48, 26, viCol(fr.rideVI), "left", "700");
+  text(ctx, "coasting", SCREEN_W - 10, y + 22, 12, C.dim, "right");
+  text(ctx, fr.coastPct == null ? "–" : `${Math.round(fr.coastPct)}%`, SCREEN_W - 10, y + 48, 26, fr.coastPct >= 15 ? C.amber : C.ink, "right", "700");
+  y += 60;
+  hline(ctx, y);
+
+  // Fuel block.
+  if (fr.fuel) {
+    const f = fr.fuel;
+    if (f.due) {
+      ctx.fillStyle = C.amber;
+      ctx.fillRect(0, y, SCREEN_W, 84);
+      text(ctx, `EAT ${f.g} g`, 10, y + 44, 36, "#fff", "left", "800");
+      text(ctx, `press LAP · ${fmtMin(f.overdueS)}`, 10, y + 72, 15, "#fff", "left", "600");
+    } else {
+      text(ctx, "CARBS", 10, y + 22, 12, C.dim);
+      const togo = f.unit === "kJ" ? `${Math.max(0, Math.round(f.toGo))} kJ` : fmtMin(f.toGo);
+      text(ctx, `in ${togo}`, 10, y + 56, 30, C.ink, "left", "700");
+      if (f.unit === "kJ") text(ctx, `~${fmtMin(f.eta)}`, SCREEN_W - 10, y + 56, 18, C.dim, "right");
+      text(ctx, `${f.eaten} eaten`, SCREEN_W - 10, y + 22, 12, C.dim, "right");
+    }
+    y += 84;
+    hline(ctx, y);
+  }
+
+  // Drink row.
+  if (fr.drink) {
+    const soon = fr.drink.inS < 60;
+    text(ctx, "DRINK", 10, y + 30, 12, C.dim);
+    text(ctx, `in ${fmtMin(fr.drink.inS)}`, 70, y + 31, 20, soon ? C.blue : C.ink, "left", "700");
+    y += 44;
+    hline(ctx, y);
+  }
+
+  // Band or next event.
+  if (fr.band) {
+    const b = fr.band, st = fr.bandState;
+    const col = st === "over" ? C.red : st === "under" ? C.blue : C.green;
+    text(ctx, `BAND (${{ s: "steady", c: "climb", h: "hard", r: "recover", f: "free" }[b.flag]})`, 10, y + 22, 12, C.dim);
+    text(ctx, `${b.lo}–${b.hi} ${b.metric === "hr" ? "bpm" : b.metric === "pcp" ? "%CP" : "W"}`, 10, y + 48, 22, col, "left", "700");
+    y += 56;
+    hline(ctx, y);
+  } else if (fr.nextEvent) {
+    const e = fr.nextEvent;
+    const inTxt = plan.anchor === "time" ? fmtMin(e.in) : `${(e.in / 1000).toFixed(1)} km`;
+    text(ctx, `NEXT · in ${inTxt}`, 10, y + 22, 12, C.dim);
+    text(ctx, e.text.length > 26 ? e.text.slice(0, 25) + "…" : e.text, 10, y + 46, 17, C.ink, "left", "600");
+    y += 56;
+    hline(ctx, y);
+  }
+
+  // Bottom stats grid.
+  const cells = [["NP", r0(fr.rideNP)], ["AP", r0(fr.rideAP)], ["kJ", r0(fr.kj)], ["HR", r0(fr.hr)]];
+  const top = Math.max(y + 4, SCREEN_H - 60), cw = SCREEN_W / cells.length;
+  cells.forEach(([k, v], i) => {
+    text(ctx, k, i * cw + cw / 2, top + 18, 12, C.dim, "center");
+    text(ctx, String(v), i * cw + cw / 2, top + 46, 24, C.ink, "center", "700");
+  });
+
+  // Alert popup (on the device this is DataField.showAlert).
+  if (overlay) {
+    const col = overlay.kind === "ate" ? C.green : overlay.kind === "drink" ? C.blue : overlay.level === "warn" ? C.amber : C.ink;
+    const bx = 14, by = 150, bw = SCREEN_W - 28, bh = 130;
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = col;
+    ctx.fillRect(bx, by, bw, 8);
+    text(ctx, overlay.title, SCREEN_W / 2, by + 56, 28, col, "center", "800");
+    wrap(ctx, overlay.text || "", SCREEN_W / 2, by + 86, bw - 20, 15, C.ink);
+  }
+}
+
+function wrap(ctx, s, x, y, maxW, size, color) {
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  const words = s.split(" ");
+  let line = "", yy = y;
+  for (const w of words) {
+    const test = line ? line + " " + w : w;
+    if (ctx.measureText(test).width > maxW && line) { text(ctx, line, x, yy, size, color, "center"); line = w; yy += size + 4; }
+    else line = test;
+  }
+  if (line) text(ctx, line, x, yy, size, color, "center");
+}

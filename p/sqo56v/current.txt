@@ -1,7 +1,9 @@
-DP1 Endurance + fueling (sample)
+DP1 Endurance + fueling
+# Long endurance ride: keep VI under 1.2, eat by work done, drink on a timer.
 @ time
-P cp=285 lt1=200
+P cp=181
 R vi max=1.2 win=1200 spike=30
-R fuel g=30 kj=550 ack=lap
+# 30 g carbs every 180 kJ = about 60 g/h at ~100 W average. LAP = "I ate".
+R fuel g=30 kj=180 ack=lap remind=300
 R drink s=1200
-END 0000
+END

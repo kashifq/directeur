@@ -1,0 +1,301 @@
+// Directeur reference engine. One tick = one second of timer time (paused time is not ticked).
+// This is the behaviour the Connect IQ field must reproduce; keep it plain (arrays, numbers, no libs).
+
+const DEFAULTS = {
+  vi: { max: 1.2, win: 1200, spike: 30, warm: 600, cool: 60, over: 900, coast: 10, coastpct: 15 },
+  cap: { avg: 10, cool: 60 },
+  fuel: { g: 30, ack: "lap", remind: 300 },
+  drink: { s: 1200 },
+};
+
+const MAX_W = 1500;
+
+function ruleCfg(plan, kind) {
+  const r = plan.rules[kind];
+  return r ? { ...DEFAULTS[kind], ...r } : null;
+}
+
+/** Mean of the last n entries of an array (fewer if not available). */
+function tailMean(arr, n) {
+  const k = Math.min(n, arr.length);
+  if (k === 0) return 0;
+  let s = 0;
+  for (let i = arr.length - k; i < arr.length; i++) s += arr[i];
+  return s / k;
+}
+
+export class Engine {
+  constructor(plan) {
+    this.plan = plan;
+    this.vi = ruleCfg(plan, "vi");
+    this.cap = ruleCfg(plan, "cap");
+    this.fuel = ruleCfg(plan, "fuel");
+    this.drink = ruleCfg(plan, "drink");
+
+    this.t = 0;
+    this.p = [];          // power history, 1 Hz
+    this.r4 = [];         // (30 s rolling avg)^4, NaN for the first 29 s
+    this.hr = [];
+    this.kj = 0;
+    this.rideSumP = 0;
+    this.rideSumR4 = 0;
+    this.rideNR4 = 0;
+    this.bandIdx = 0;
+    this.eventIdx = 0;
+    this.lastAlert = {};  // kind -> t of last alert
+
+    this.fuelState = { sinceJ: 0, sinceS: 0, due: false, dueAt: null, lastRemind: null, prompts: 0, eaten: 0, delays: [] };
+    this.drinkState = { sinceS: 0, prompts: 0 };
+  }
+
+  position(s) {
+    return this.plan.anchor === "time" ? this.t : s.dist;
+  }
+
+  cooled(kind, t, cool) {
+    const last = this.lastAlert[kind];
+    return last === undefined || t - last >= cool;
+  }
+
+  alert(alerts, kind, level, title, text) {
+    this.lastAlert[kind] = this.t;
+    alerts.push({ t: this.t, kind, level, title, text });
+  }
+
+  /**
+   * Advance one second.
+   * @param {{dist:number, power:number|null, hr:number|null, lap?:boolean}} s
+   */
+  tick(s) {
+    this.t += 1;
+    const t = this.t;
+    const missing = s.power == null; // power-meter dropout: excluded from AP/NP/VI, like Garmin
+    const p = missing ? null : s.power;
+    const alerts = [];
+
+    // --- power history, NP/AP (history holds only seconds with power) ---
+    if (!missing) {
+      this.p.push(p);
+      let r4 = NaN;
+      if (this.p.length >= 30) {
+        const r30 = tailMean(this.p, 30);
+        r4 = r30 ** 4;
+        this.rideSumR4 += r4;
+        this.rideNR4 += 1;
+      }
+      this.r4.push(r4);
+      this.rideSumP += p;
+      this.kj += p / 1000;
+    }
+    if (s.hr != null) this.hr.push(s.hr);
+
+    const p3 = tailMean(this.p, 3);
+    const p10 = tailMean(this.p, 10);
+    const p30 = tailMean(this.p, 30);
+    const rideAP = this.p.length ? this.rideSumP / this.p.length : 0;
+    const rideNP = this.rideNR4 ? (this.rideSumR4 / this.rideNR4) ** 0.25 : null;
+    const rideVI = rideNP && rideAP > 0 ? rideNP / rideAP : null;
+
+    const frame = {
+      t, pos: this.position(s), dist: s.dist, power: p, powerMissing: missing, p3, p10, p30, hr: s.hr ?? null,
+      kj: this.kj, rideAP, rideNP, rideVI, winVI: null, ceiling: null, viState: "off",
+      band: null, bandState: null, fuel: null, drink: null, nextEvent: null, lap: !!s.lap, alerts,
+    };
+
+    // --- VI rule ---
+    if (this.vi && !missing) this.evalVI(frame, alerts);
+    else if (this.vi) frame.viState = "nopower";
+
+    // --- cap rule ---
+    if (this.cap) {
+      const c = this.cap, pa = tailMean(this.p, c.avg);
+      if (c.w && pa > c.w && this.cooled("capw", t, c.cool)) this.alert(alerts, "capw", "warn", `Over ${c.w} W`, `${Math.round(pa)} W (${c.avg}s)`);
+      if (c.hr && s.hr != null && tailMean(this.hr, c.avg) > c.hr && this.cooled("caphr", t, c.cool))
+        this.alert(alerts, "caphr", "warn", `HR over ${c.hr}`, `${s.hr} bpm`);
+      frame.capW = c.w ?? null;
+      frame.capHR = c.hr ?? null;
+    }
+
+    // --- fuel rule (lap = "I ate") ---
+    if (this.fuel) this.evalFuel(frame, alerts, s.lap);
+
+    // --- drink rule ---
+    if (this.drink) {
+      const d = this.drinkState;
+      d.sinceS += 1;
+      if (d.sinceS >= this.drink.s) {
+        d.sinceS = 0; d.prompts += 1;
+        this.alert(alerts, "drink", "info", "Drink", "Take a few sips");
+      }
+      frame.drink = { inS: this.drink.s - d.sinceS, prompts: d.prompts };
+    }
+
+    // --- bands ---
+    const bands = this.plan.bands;
+    if (bands.length) {
+      while (this.bandIdx < bands.length - 1 && frame.pos >= bands[this.bandIdx].to) this.bandIdx++;
+      const b = bands[this.bandIdx];
+      if (frame.pos >= b.from && frame.pos < b.to) {
+        frame.band = b;
+        const v = b.metric === "hr" ? s.hr : b.metric === "pcp" ? (p10 / (this.plan.params.cp || 1)) * 100 : p10;
+        frame.bandState = v == null ? null : v < b.lo ? "under" : v > b.hi ? "over" : "in";
+      }
+    }
+
+    // --- one-off events ---
+    const evs = this.plan.events;
+    while (this.eventIdx < evs.length && frame.pos >= evs[this.eventIdx].at) {
+      const e = evs[this.eventIdx++];
+      this.alert(alerts, "event", "info", { T: "Note", E: "Eat", D: "Drink", C: "Control", W: "Water / shop" }[e.type], e.text);
+    }
+    if (this.eventIdx < evs.length) frame.nextEvent = { ...evs[this.eventIdx], in: evs[this.eventIdx].at - frame.pos };
+
+    return frame;
+  }
+
+  evalVI(frame, alerts) {
+    const c = this.vi, t = this.t;
+    const n = this.p.length;
+    const winStart = Math.max(0, n - c.win);
+
+    // Current rolling-window VI.
+    let sp = 0, s4 = 0, k4 = 0, coasting = 0;
+    for (let i = winStart; i < n; i++) {
+      sp += this.p[i];
+      if (this.p[i] < c.coast) coasting++;
+      if (!Number.isNaN(this.r4[i])) { s4 += this.r4[i]; k4++; }
+    }
+    const wn = n - winStart;
+    frame.winVI = k4 && sp > 0 ? (s4 / k4) ** 0.25 / (sp / wn) : null;
+    frame.coastPct = wn ? (100 * coasting) / wn : 0;
+
+    if (n < c.warm) { frame.viState = "warm"; return; }
+
+    // Forward-looking ceiling: the highest steady power P for the next `spike` seconds
+    // that keeps the window VI (after those seconds) at or below max.
+    const keepStart = Math.max(0, n - (c.win - c.spike));
+    let ksp = 0, ks4 = 0, kk4 = 0;
+    for (let i = keepStart; i < n; i++) { ksp += this.p[i]; if (!Number.isNaN(this.r4[i])) { ks4 += this.r4[i]; kk4++; } }
+    const keepN = n - keepStart;
+    // Suffix sums of the last 29 actual seconds, for the 30 s rolling average during the hypothetical spike.
+    const last = this.p.slice(-29);
+    const suf = new Array(last.length + 1).fill(0);
+    for (let i = last.length - 1; i >= 0; i--) suf[i] = suf[i + 1] + last[i];
+    const spike = c.spike;
+    const viAt = (P) => {
+      let s4h = ks4, kh = kk4;
+      for (let k = 1; k <= spike; k++) {
+        // 30 s window at hypothetical second k: last (30-k) actual seconds + k seconds at P.
+        const actualN = Math.max(0, 30 - k);
+        const fromIdx = last.length - Math.min(actualN, last.length);
+        const r = (suf[fromIdx] + k * P) / (Math.min(actualN, last.length) + k);
+        s4h += r ** 4; kh++;
+      }
+      const ap = (ksp + spike * P) / (keepN + spike);
+      return ap > 0 ? (s4h / kh) ** 0.25 / ap : Infinity;
+    };
+
+    // VI(P) is roughly U-shaped: find its minimum, then the largest P to the right that stays <= max.
+    let a = 0, b = MAX_W;
+    const g = (Math.sqrt(5) - 1) / 2;
+    for (let i = 0; i < 30; i++) {
+      const x1 = b - g * (b - a), x2 = a + g * (b - a);
+      if (viAt(x1) < viAt(x2)) b = x2; else a = x1;
+    }
+    const pMin = (a + b) / 2;
+    if (viAt(pMin) > c.max) {
+      // No 30 s effort can fix the window from here. Never tell the rider to push harder:
+      // say what is driving it (coasting vs. surging) instead.
+      frame.viState = "over";
+      frame.ceiling = null;
+      frame.viCause = frame.coastPct >= c.coastpct ? "coast" : "surge";
+      if (this.cooled("viover", this.t, c.over))
+        this.alert(alerts, "viover", "warn", `VI ${frame.winVI.toFixed(2)} (${c.win / 60} min)`,
+          frame.viCause === "coast" ? `Coasting ${Math.round(frame.coastPct)}%: keep the legs turning` : "Smooth out the surges");
+      return;
+    }
+    let lo = pMin, hi = MAX_W;
+    if (viAt(hi) <= c.max) { frame.viState = "ok"; frame.ceiling = null; return; }
+    for (let i = 0; i < 25; i++) { const m = (lo + hi) / 2; if (viAt(m) <= c.max) lo = m; else hi = m; }
+    frame.ceiling = Math.floor(lo);
+    frame.viState = frame.p30 > frame.ceiling ? "spike" : "ok";
+    if (frame.viState === "spike" && this.cooled("vispike", t, c.cool))
+      this.alert(alerts, "vispike", "warn", "Ease off", `Keep 30s under ${frame.ceiling} W (VI ${c.max})`);
+  }
+
+  evalFuel(frame, alerts, lap) {
+    const c = this.fuel, f = this.fuelState, t = this.t;
+    // Whole joules (no float drift). During a dropout, estimate from the last 10 min of power.
+    f.sinceJ += frame.powerMissing ? Math.round(tailMean(this.p, 600)) : frame.power;
+    f.sinceS += 1;
+    if (lap && c.ack === "lap") {
+      f.eaten += 1;
+      if (f.due) f.delays.push(t - f.dueAt);
+      f.sinceJ = 0; f.sinceS = 0; f.due = false; f.dueAt = null; f.lastRemind = null;
+      alerts.push({ t, kind: "ate", level: "info", title: "Logged", text: `${c.g} g carbs` });
+    }
+    const byKj = c.kj !== undefined;
+    const reached = byKj ? f.sinceJ >= c.kj * 1000 : f.sinceS >= c.s;
+    if (reached && !f.due) {
+      f.prompts += 1;
+      if (c.ack === "lap") { f.due = true; f.dueAt = t; f.lastRemind = t; }
+      else { f.sinceJ = 0; f.sinceS = 0; f.eaten += 1; }
+      this.alert(alerts, "fuel", "warn", `Eat ${c.g} g`, c.ack === "lap" ? "Press LAP when done" : "");
+    } else if (f.due && t - f.lastRemind >= c.remind) {
+      f.lastRemind = t;
+      this.alert(alerts, "fuel", "warn", `Eat ${c.g} g`, `Overdue ${Math.round((t - f.dueAt) / 60)} min, press LAP when done`);
+    }
+    // ETA to the next prompt, from the last 10 minutes of power.
+    let eta = null, toGo = null;
+    if (!f.due) {
+      if (byKj) {
+        toGo = c.kj - f.sinceJ / 1000;
+        const pw = tailMean(this.p, 600);
+        eta = pw > 5 ? (toGo * 1000) / pw : null;
+      } else {
+        toGo = c.s - f.sinceS; eta = toGo;
+      }
+    }
+    frame.fuel = { due: f.due, overdueS: f.due ? t - f.dueAt : 0, toGo, unit: byKj ? "kJ" : "s", eta, g: c.g, prompts: f.prompts, eaten: f.eaten };
+  }
+
+  stats() {
+    const f = this.fuelState;
+    return {
+      fuelPrompts: f.prompts, fuelEaten: f.eaten, carbsG: f.eaten * (this.fuel?.g ?? 0),
+      avgFuelDelayS: f.delays.length ? f.delays.reduce((a, b) => a + b, 0) / f.delays.length : null,
+      drinkPrompts: this.drinkState.prompts,
+    };
+  }
+}
+
+/**
+ * Run a whole ride through a plan.
+ * @param plan parsed DP1 plan
+ * @param samples [{dist, power, hr, alt, lap}] one per timer second
+ * @param opts.autoAckS if set, simulate pressing LAP this many seconds after each fuel prompt
+ */
+export function runPlan(plan, samples, opts = {}) {
+  const eng = new Engine(plan);
+  const frames = [], alerts = [];
+  let pendingAck = null;
+  for (const s of samples) {
+    let lap = !!s.lap;
+    if (pendingAck !== null && eng.t + 1 >= pendingAck) { lap = true; pendingAck = null; }
+    const fr = eng.tick({ ...s, lap });
+    for (const a of fr.alerts) {
+      alerts.push(a);
+      if (a.kind === "fuel" && opts.autoAckS != null && pendingAck === null && eng.fuelState.due) pendingAck = eng.t + opts.autoAckS;
+    }
+    frames.push(fr);
+  }
+  const last = frames[frames.length - 1];
+  return {
+    frames, alerts,
+    stats: {
+      seconds: eng.t, kj: eng.kj, rideAP: last?.rideAP ?? 0, rideNP: last?.rideNP ?? null, rideVI: last?.rideVI ?? null,
+      viAlerts: alerts.filter((a) => a.kind.startsWith("vi")).length,
+      ...eng.stats(),
+    },
+  };
+}

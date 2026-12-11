@@ -11,7 +11,7 @@ Status: **draft**. Every field below can still change until the first ride on th
 - Served as `text/plain` over HTTPS, at `<base>/p/<code>/current.txt`
 - Should stay under about 8 KB on the Edge 1040 until the memory limits are measured. Not yet confirmed.
 - UTF-8, `\n` line endings, one record per line
-- `#` starts a comment; blank lines are ignored
+- A line starting with `#` is a comment (a `#` elsewhere is ordinary text); blank lines are ignored
 
 ## Records
 
@@ -23,7 +23,7 @@ Status: **draft**. Every field below can still change until the first ride on th
 | Band | `B <span> <lo> <hi> [flag] [metric]` | Target range over the next `<span>` metres (or seconds when the anchor is time). Each band starts where the previous one ended. `metric` is `w` (the default), `hr` or `pcp`. `flag` is one of `s`teady, `c`limb, `h`ard, `r`ecover, `f`ree. |
 | Event | `E <at> <type> <text...>` | One-off alert at an absolute position. `type` is one of `T`ext, `E`at, `D`rink, `C`ontrol, `W`ater/shop. |
 | Rule | `R <kind> key=value ...` | Turns on a rule built into the field, with these parameters. See below. |
-| End | `END <crc16-hex>` | Must be the last line. CRC-16/CCITT of every byte before this line, used to catch truncated fetches. |
+| End | `END [crc16-hex]` | Must be the last line, so a missing END means the fetch was cut off. The CRC-16/CCITT-FALSE checksum of every byte before this line is optional: planners should add it, hand-written plans can leave it out (or write `0000`). |
 
 ## Rules (v1)
 

@@ -1,0 +1,7 @@
+{
+  "name": "directeur",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "devDependencies": { "@garmin/fitsdk": "21.223.0" }
+}

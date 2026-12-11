@@ -1,0 +1,135 @@
+// DP1 parser: the reference implementation of spec/DP1.md.
+// Keep this simple and portable: the Connect IQ field must parse the same way.
+
+const ANCHORS = new Set(["course", "dist", "time"]);
+const FLAGS = new Set(["s", "c", "h", "r", "f"]);
+const METRICS = new Set(["w", "hr", "pcp"]);
+const EVENT_TYPES = new Set(["T", "E", "D", "C", "W"]);
+export const KNOWN_RULES = new Set(["vi", "cap", "fuel", "drink"]);
+
+// CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF), over UTF-8 bytes.
+export function crc16(bytes) {
+  let crc = 0xffff;
+  for (const b of bytes) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  return crc;
+}
+
+const hex4 = (n) => n.toString(16).padStart(4, "0");
+
+function num(s) {
+  if (s === undefined || s === "") return NaN;
+  return Number(s);
+}
+
+function kv(tokens) {
+  const out = {};
+  for (const tok of tokens) {
+    const i = tok.indexOf("=");
+    if (i <= 0) return null;
+    const k = tok.slice(0, i), v = tok.slice(i + 1);
+    const n = Number(v);
+    out[k] = v !== "" && !Number.isNaN(n) ? n : v;
+  }
+  return out;
+}
+
+/**
+ * Parse a DP1 document.
+ * @returns {{ok: boolean, plan: object, errors: string[], warnings: string[]}}
+ */
+export function parseDP1(text) {
+  const plan = { name: "", anchor: "time", len: null, params: {}, bands: [], events: [], rules: {} };
+  const errors = [], warnings = [];
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let header = false, ended = false, cursor = 0, charOffset = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const lineStart = charOffset;
+    charOffset += raw.length + 1;
+    const line = raw.trim();
+    const where = `line ${i + 1}`;
+    if (line === "" || line.startsWith("#")) continue;
+    if (ended) { errors.push(`${where}: content after END`); continue; }
+
+    const tok = line.split(/\s+/);
+    const rec = tok[0];
+
+    if (!header) {
+      if (rec !== "DP1") { errors.push(`${where}: first line must be "DP1 <name>" (unsupported version or not a plan)`); return { ok: false, plan, errors, warnings }; }
+      header = true;
+      plan.name = line.slice(3).trim();
+      continue;
+    }
+
+    switch (rec) {
+      case "@": {
+        if (!ANCHORS.has(tok[1])) { errors.push(`${where}: anchor must be course, dist or time`); break; }
+        plan.anchor = tok[1];
+        const o = kv(tok.slice(2));
+        if (!o) { errors.push(`${where}: bad key=value`); break; }
+        if (o.len !== undefined) plan.len = o.len;
+        break;
+      }
+      case "P": {
+        const o = kv(tok.slice(1));
+        if (!o) { errors.push(`${where}: bad key=value`); break; }
+        Object.assign(plan.params, o);
+        break;
+      }
+      case "B": {
+        const span = num(tok[1]), lo = num(tok[2]), hi = num(tok[3]);
+        const flag = tok[4] ?? "s", metric = tok[5] ?? "w";
+        if (!(span > 0) || Number.isNaN(lo) || Number.isNaN(hi) || lo > hi) { errors.push(`${where}: band needs <span>0> <lo> <hi> with lo<=hi`); break; }
+        if (!FLAGS.has(flag)) { errors.push(`${where}: unknown band flag "${flag}"`); break; }
+        if (!METRICS.has(metric)) { errors.push(`${where}: unknown band metric "${metric}"`); break; }
+        plan.bands.push({ from: cursor, to: cursor + span, lo, hi, flag, metric });
+        cursor += span;
+        break;
+      }
+      case "E": {
+        const at = num(tok[1]), type = tok[2];
+        if (Number.isNaN(at) || at < 0) { errors.push(`${where}: event needs a position >= 0`); break; }
+        if (!EVENT_TYPES.has(type)) { errors.push(`${where}: unknown event type "${type}"`); break; }
+        // Text keeps its original spacing (and may contain '#').
+        const text = raw.trim().replace(/^E\s+\S+\s+\S+\s*/, "");
+        plan.events.push({ at, type, text });
+        break;
+      }
+      case "R": {
+        const kind = tok[1];
+        const o = kv(tok.slice(2));
+        if (!kind || !o) { errors.push(`${where}: rule needs R <kind> key=value...`); break; }
+        if (!KNOWN_RULES.has(kind)) { warnings.push(`${where}: unknown rule "${kind}" ignored`); break; }
+        plan.rules[kind] = o;
+        break;
+      }
+      case "END": {
+        ended = true;
+        const given = tok[1];
+        if (given && given !== "0000") {
+          const body = new TextEncoder().encode(text.replace(/\r\n?/g, "\n").slice(0, lineStart));
+          const actual = hex4(crc16(body));
+          if (actual !== given.toLowerCase()) errors.push(`${where}: checksum ${given} does not match content (${actual})`);
+        }
+        break;
+      }
+      default:
+        warnings.push(`${where}: unknown record "${rec}" ignored`);
+    }
+  }
+
+  if (!header) errors.push("empty plan");
+  else if (!ended) errors.push("missing END line (plan truncated?)");
+  plan.events.sort((a, b) => a.at - b.at);
+  return { ok: errors.length === 0, plan, errors, warnings };
+}
+
+/** Add or refresh the END checksum of a DP1 document. */
+export function sealDP1(text) {
+  const body = text.replace(/\r\n?/g, "\n").replace(/\n?END[^\n]*\n?\s*$/, "").replace(/\n*$/, "\n");
+  return body + "END " + hex4(crc16(new TextEncoder().encode(body))) + "\n";
+}

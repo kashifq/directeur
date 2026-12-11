@@ -4,6 +4,7 @@ import Toybox.Application.Storage;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
+import Toybox.System;
 import Toybox.WatchUi;
 
 class DirecteurView extends WatchUi.DataField {
@@ -16,6 +17,7 @@ class DirecteurView extends WatchUi.DataField {
     var lapV2 = false;         // the device reports what triggered a lap (auto-laps don't count)
     var courseLen = null;
     var alertUntil = 0;
+    const DEBUG = true;
 
     function initialize() {
         DataField.initialize();
@@ -76,6 +78,9 @@ class DirecteurView extends WatchUi.DataField {
             "cad" => info.currentCadence, "lap" => lapPressed, "course" => course
         });
         lapPressed = false;
+        if (DEBUG) {
+            System.println("DBG t=" + frame["t"] + " clk=" + System.getTimer() + " dist=" + dist + " spd=" + info.currentSpeed + " calc=" + frame["speed"] + " p=" + info.currentPower + " actN=" + engine.act.n + " vi=" + frame["rideVI"]);
+        }
         var al = frame["alerts"] as Array;
         if (al.size() > 0 && WatchUi.DataField has :showAlert) {
             // The most important of this second's alerts: warnings over information.
@@ -131,7 +136,9 @@ class DirecteurView extends WatchUi.DataField {
         txt(dc, W - 8, 13, Graphics.FONT_XTINY, fmtClock(frame != null ? frame["t"] : 0), 0xffffff, R);
 
         if (plan == null || frame == null) {
-            var msg = planError != null ? planError : "Ready: " + (plan != null ? plan["name"] : "") + ". Starts with the timer.";
+            var msg = planError != null ? planError : "Ready: " + (plan != null ? plan["name"] : "") + ".\nStarts with the timer.";
+            if (Graphics has :fitTextToArea) { msg = Graphics.fitTextToArea(msg, Graphics.FONT_SMALL, W - 30, H - 60, true); }
+            dc.setColor(INK, Graphics.COLOR_TRANSPARENT);
             dc.drawText(W / 2, H / 2, Graphics.FONT_SMALL, msg, C | Graphics.TEXT_JUSTIFY_VCENTER);
             return;
         }
@@ -178,10 +185,11 @@ class DirecteurView extends WatchUi.DataField {
 
         // VI and HTFU count.
         var viMax = (plan["rules"] as Dictionary)["vi"] != null ? (plan["rules"]["vi"]["max"] != null ? plan["rules"]["vi"]["max"] : 1.2) : 1.2;
-        var rv = f["rideVI"];
+        // Ride VI is noise until the warm-up has passed (the first minute can even read below 1).
+        var rv = "warm".equals(f["viState"]) ? null : f["rideVI"];
         txt(dc, 10, y + 16, Graphics.FONT_XTINY, "VI", DIM, L);
         txt(dc, 10, y + 42, Graphics.FONT_MEDIUM, rv == null ? "-" : rv.format("%.2f"), rv == null ? DIM : rv > viMax ? AMBER : GREEN, L);
-        txt(dc, 92, y + 42, Graphics.FONT_XTINY, "target " + viMax.format("%.1f"), DIM, L);
+        txt(dc, 92, y + 42, Graphics.FONT_XTINY, "target " + viMax.format("%.1f") + ("warm".equals(f["viState"]) ? "  settling" : ""), DIM, L);
         txt(dc, W - 10, y + 16, Graphics.FONT_XTINY, "HTFU", DIM, R);
         txt(dc, W - 10, y + 42, Graphics.FONT_MEDIUM, f["htfu"].toString(), f["htfu"] > 0 ? RED : INK, R);
         y += 60;
@@ -207,7 +215,7 @@ class DirecteurView extends WatchUi.DataField {
                     txt(dc, W - 10, y + 16, Graphics.FONT_XTINY, r0(fu["leftG"]) + " g left", DIM, R);
                     var togo = fu["unit"].equals("kJ") ? r0(fu["toGo"] > 0 ? fu["toGo"] : 0) + " kJ" : fmtMin(fu["toGo"]);
                     txt(dc, 10, y + 52, Graphics.FONT_MEDIUM, "in " + togo, INK, L);
-                    if (fu["unit"].equals("kJ")) { txt(dc, W - 10, y + 52, Graphics.FONT_SMALL, "~" + fmtMin(fu["eta"]), DIM, R); }
+                    if (fu["unit"].equals("kJ") && fu["eta"] != null) { txt(dc, W - 10, y + 52, Graphics.FONT_SMALL, "~" + fmtMin(fu["eta"]), DIM, R); }
                 }
             } else if (fu["due"]) {
                 dc.setColor(AMBER, AMBER); dc.fillRectangle(0, y, W, 84);
@@ -218,7 +226,7 @@ class DirecteurView extends WatchUi.DataField {
                 txt(dc, W - 10, y + 16, Graphics.FONT_XTINY, fu["eaten"] + " eaten", DIM, R);
                 var togo = fu["unit"].equals("kJ") ? r0(fu["toGo"]) + " kJ" : fmtMin(fu["toGo"]);
                 txt(dc, 10, y + 52, Graphics.FONT_MEDIUM, "in " + togo, INK, L);
-                if (fu["unit"].equals("kJ")) { txt(dc, W - 10, y + 52, Graphics.FONT_SMALL, "~" + fmtMin(fu["eta"]), DIM, R); }
+                if (fu["unit"].equals("kJ") && fu["eta"] != null) { txt(dc, W - 10, y + 52, Graphics.FONT_SMALL, "~" + fmtMin(fu["eta"]), DIM, R); }
             }
             y += 84;
             hline(dc, y, W);

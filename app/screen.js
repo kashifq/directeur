@@ -93,8 +93,10 @@ export function drawScreen(ctx, fr, plan, overlay) {
   // VI row: one VI (the actionable one) and the HTFU count.
   const viMax = plan?.rules?.vi?.max ?? 1.2;
   text(ctx, "VI", 10, y + 22, 12, C.dim);
-  text(ctx, fr.rideVI == null ? "–" : fr.rideVI.toFixed(2), 10, y + 50, 30, fr.rideVI == null ? C.dim : fr.rideVI > viMax ? C.amber : C.green, "left", "700");
-  text(ctx, `target ≤ ${viMax}`, 92, y + 48, 13, C.dim);
+  // Ride VI is noise until the warm-up has passed (the first minute can even read below 1): no number until then.
+  const vi = fr.viState === "warm" ? null : fr.rideVI;
+  text(ctx, vi == null ? "–" : vi.toFixed(2), 10, y + 50, 30, vi == null ? C.dim : vi > viMax ? C.amber : C.green, "left", "700");
+  text(ctx, fr.viState === "warm" ? `target ≤ ${viMax} · settling` : `target ≤ ${viMax}`, 92, y + 48, 13, C.dim);
   text(ctx, "HTFU", SCREEN_W - 10, y + 22, 12, C.dim, "right");
   text(ctx, String(fr.htfu ?? 0), SCREEN_W - 10, y + 50, 30, fr.htfu ? C.red : C.ink, "right", "700");
   y += 60;

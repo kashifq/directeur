@@ -106,6 +106,70 @@ export function powerFor(v, gradePct, massKg, { cda = 0.32, crr = 0.005, rho = 1
  * coasting where it's downhill enough, and the lowest gear at min cadence when it's too steep.
  * @returns samples [{dist, alt, power, cad, hr, speed}]
  */
+/** Rider/bike physics the virtual ride and the band check share. */
+function physics(plan, { bikeKg = 9, maxDescentKmh = 50 } = {}) {
+  const P = plan.params;
+  const lowestDev = P.ring && P.cog ? (P.ring / P.cog) * ((P.wheel ?? 2155) / 1000) : null;
+  return {
+    mass: (P.kg ?? 75) + bikeKg,
+    vMinGear: lowestDev ? (lowestDev * (P.minrpm ?? 60)) / 60 : 0,
+    vMax: maxDescentKmh / 3.6,
+    coastG: -3,
+  };
+}
+
+/**
+ * Can a power band be held over a stretch of the route? Walks it in 25 m steps at the band's power.
+ * A step can't be held when it is
+ *  - downhill: grade <= the plan's descent grade (vi.desc, default -2%), where you'd coast, or
+ *  - gear-limited: even the top of the band is too slow for your lowest gear at your minimum cadence.
+ * What makes a band unholdable in practice is how often the terrain breaks it: each run of
+ * unholdable ground (>= 75 m) is a break. Also reports the speed swing holding the band would take.
+ * Verdict: ok, hard (>= 0.5 breaks/km or < 85% holdable), no (>= 1 break/km or < 60% holdable).
+ */
+export function bandFeasibility(route, plan, { d0, d1, lo, hi }, opts) {
+  const { mass, vMinGear } = physics(plan, opts);
+  const descG = plan.rules?.vi?.desc ?? -2;
+  const step = 25, mid = (lo + hi) / 2;
+  let tOk = 0, tDesc = 0, tGear = 0, gMin = Infinity, gMax = -Infinity, needW = 0;
+  let breaks = 0, badRun = 0;
+  const speeds = [];
+  for (let d = d0; d < d1; d += step) {
+    const g = gradeAt(route, d), len = Math.min(step, d1 - d);
+    gMin = Math.min(gMin, g); gMax = Math.max(gMax, g);
+    let bad = true;
+    if (g <= descG) tDesc += len / Math.max(1, speedFor(0, g, mass));
+    else {
+      const v = speedFor(hi, g, mass);
+      if (vMinGear && v < vMinGear) { tGear += len / vMinGear; needW = Math.max(needW, powerFor(vMinGear, g, mass)); }
+      else { const vm = speedFor(mid, g, mass); tOk += len / vm; speeds.push(vm * 3.6); bad = false; }
+    }
+    if (bad) { badRun += len; if (badRun >= 75 && badRun - len < 75) breaks++; } else badRun = 0;
+  }
+  const total = tOk + tDesc + tGear || 1, km = Math.max(0.1, (d1 - d0) / 1000);
+  const okShare = tOk / total, perKm = breaks / km;
+  speeds.sort((x, y) => x - y);
+  const pct = (q) => speeds.length ? speeds[Math.floor(q * (speeds.length - 1))] : 0;
+  return {
+    okShare, descShare: tDesc / total, gearShare: tGear / total, breaks, breaksPerKm: perKm,
+    gradeMin: gMin, gradeMax: gMax, minutes: total / 60, needW: Math.round(needW),
+    speedLo: Math.round(pct(0.1)), speedHi: Math.round(pct(0.9)),
+    verdict: perKm >= 1 || okShare < 0.6 ? "no" : perKm >= 0.5 || okShare < 0.85 ? "hard" : "ok",
+  };
+}
+
+/** Plain-language summary of bandFeasibility. */
+export function describeFeasibility(f, { lo, hi }) {
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const head = f.verdict === "ok" ? `Holdable at ${lo}–${hi} W.` : f.verdict === "hard" ? `Hard to hold at ${lo}–${hi} W.` : `Too variable for one band at ${lo}–${hi} W.`;
+  const why = [];
+  if (f.breaks) why.push(`The terrain breaks it ${f.breaks} time${f.breaks > 1 ? "s" : ""} (${f.breaksPerKm.toFixed(1)}/km)`);
+  if (f.descShare >= 0.05) why.push(`${pct(f.descShare)} of the time is downhill (to ${f.gradeMin.toFixed(0)}%), where you'd coast`);
+  if (f.gearShare >= 0.05) why.push(`${pct(f.gearShare)} is too steep for ${hi} W in your lowest gear (needs ~${f.needW} W)`);
+  if (f.speedHi > 2 * f.speedLo && f.speedLo) why.push(`holding it means ${f.speedLo}–${f.speedHi} km/h`);
+  return [head, why.join("; ") + (why.length ? "." : ""), `Grade ${f.gradeMin.toFixed(1)}% to ${f.gradeMax.toFixed(1)}%.`].filter(Boolean).join(" ");
+}
+
 export function virtualRide(route, plan, { bikeKg = 9, maxDescentKmh = 50 } = {}) {
   const P = plan.params, ceil = plan.rules.ceil ?? {};
   const mass = (P.kg ?? 75) + bikeKg;

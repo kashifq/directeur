@@ -32,3 +32,16 @@ test("virtual ride over the sample route: plausible time, gear-limited on the st
   assert.ok(s.some((x) => x.cad === 60), "some gear-limited seconds");
   assert.ok(Math.abs(gradeAt(route, 1000)) < 25);
 });
+
+test("band feasibility: a steady climb is holdable, a rolling stretch with descents is not", async () => {
+  const { buildRoute, bandFeasibility } = await import("../engine/route.js");
+  const plan = { params: { kg: 74, ring: 30, cog: 34, wheel: 2155, minrpm: 60 }, rules: {} };
+  const pts = (fn) => Array.from({ length: 601 }, (_, i) => ({ lat: 53 + i * 0.0000899, lon: -6, ele: fn(i * 10) }));
+  const climb = buildRoute(pts((d) => d * 0.05));            // 6 km at 5%
+  const rolling = buildRoute(pts((d) => 40 * Math.sin(d / 400))); // +/- 10% rollers
+  const band = { d0: 500, d1: 5500, lo: 135, hi: 145 };
+  assert.equal(bandFeasibility(climb, plan, band).verdict, "ok");
+  const r = bandFeasibility(rolling, plan, band);
+  assert.equal(r.verdict, "no");
+  assert.ok(r.descShare + r.gearShare > 0.3);
+});

@@ -68,10 +68,11 @@ export function buildProfile(canvas, cssW, cssH, data) {
   // Plan bands: shaded spans with their range and label.
   for (const b of data.bands || []) {
     const x0 = xOf(b.d0), x1 = xOf(b.d1);
-    o.fillStyle = "rgba(123,63,191,0.13)"; o.fillRect(x0, top, x1 - x0, H);
-    o.fillStyle = "rgba(123,63,191,0.9)"; o.fillRect(x0, top, x1 - x0, 3);
+    const rgb = b.feas?.verdict === "no" ? "214,40,40" : b.feas?.verdict === "hard" ? "224,138,0" : "123,63,191";
+    o.fillStyle = `rgba(${rgb},0.13)`; o.fillRect(x0, top, x1 - x0, H);
+    o.fillStyle = `rgba(${rgb},0.9)`; o.fillRect(x0, top, x1 - x0, 3);
     o.font = "600 11px system-ui, sans-serif"; o.textAlign = "left";
-    const tag = `${b.label ? b.label + " " : ""}${b.lo}–${b.hi}`;
+    const tag = `${b.feas && b.feas.verdict !== "ok" ? "⚠ " : ""}${b.label ? b.label + " " : ""}${b.lo}–${b.hi}`;
     if (o.measureText(tag).width < x1 - x0 + 40) o.fillText(tag, x0 + 2, top + 15);
     o.font = "11px system-ui, sans-serif";
   }

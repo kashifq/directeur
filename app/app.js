@@ -5,7 +5,7 @@ import { parseDP1, mergePlans } from "../engine/dp1.js";
 import { compileYaml, jsonSchema } from "../engine/source.js";
 import { runPlan } from "../engine/engine.js";
 import { loadRide, isGzip } from "../engine/ride.js";
-import { parseGpx, buildRoute, routeFromSamples, virtualRide, pointAt, gradeAt, indexAt } from "../engine/route.js";
+import { parseGpx, buildRoute, routeFromSamples, virtualRide, pointAt, gradeAt, indexAt, bandFeasibility, describeFeasibility } from "../engine/route.js";
 import { createYamlEditor } from "./editor.js";
 import { loadPlans, savePlans, forgetLocal, onOtherTabChange } from "./plans.js";
 import { drawScreen, SCREEN_W, SCREEN_H } from "./screen.js";
@@ -241,10 +241,17 @@ function renderRoute() {
   const bands = plan.bands.filter((b) => b.flag !== "f").map((b) => ({
     d0: byTime ? distOfTime(b.from) : b.from, d1: byTime ? distOfTime(b.to) : b.to, lo: b.lo, hi: b.hi, label: b.label,
   }));
+  for (const b of bands) if (b.d1 > b.d0) { b.feas = bandFeasibility(r, plan, b); b.note = describeFeasibility(b.feas, b); }
+  const bad = bands.filter((b) => b.feas && b.feas.verdict !== "ok");
+  if (bad.length) {
+    const m = $("planMsg");
+    m.textContent += "\n" + bad.map((b) => `⚠ band km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}${b.label ? ` (${b.label})` : ""}: ${b.note}`).join("\n");
+    m.className = "msg warn";
+  }
   for (const b of bands) {
     const i0 = indexAt(r, b.d0), i1 = indexAt(r, b.d1);
-    L.polyline(r.lat.slice(i0, i1 + 2).map((la, k) => [la, r.lon[i0 + k]]), { color: "#7b3fbf", weight: 12, opacity: 0.3 })
-      .bindTooltip(`${b.label ? b.label + " · " : ""}${b.lo}–${b.hi} W · km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}`).addTo(routeUi.layers);
+    L.polyline(r.lat.slice(i0, i1 + 2).map((la, k) => [la, r.lon[i0 + k]]), { color: b.feas?.verdict === "no" ? "#d62828" : b.feas?.verdict === "hard" ? "#e08a00" : "#7b3fbf", weight: 12, opacity: 0.3 })
+      .bindTooltip(`${b.label ? b.label + " · " : ""}${b.lo}–${b.hi} W · km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}<br>${b.note ?? ""}`).addTo(routeUi.layers);
   }
   const events = plan.events.map((e) => ({ d: e.unit === "t" ? distOfTime(e.at) : e.at, type: EVENT_TYPE[e.type], text: e.text, time: e.unit === "t" }));
   for (const e of events) {
@@ -259,6 +266,7 @@ function renderRoute() {
       .bindTooltip(`${(p.d / 1000).toFixed(1)} km · ${fmtHM(p.a.t)} · ${p.a.title}`).addTo(routeUi.layers);
   }
   routeUi.marker.addTo(routeUi.layers);
+  routeUi.bands = bands;
   const w = Math.max(500, $("profileWrap").clientWidth - 30);
   routeUi.profile = buildProfile($("profile"), w, 230, { route: r, kindAt, events, prompts, bands });
   $("profileLegend").innerHTML = ["flat", "climb", "long", "pitch", "down"].map((k) => `<span><i style="background:${TERRAIN_COL[k]}"></i>${TERRAIN_LABEL[k]}</span>`).join("") +
@@ -281,6 +289,8 @@ function tipText(d) {
   const k = kindAt(d);
   const parts = [`${(d / 1000).toFixed(1)} km · ${Math.round(pointAt(state.route, d).alt)} m · ${gradeAt(state.route, d).toFixed(1)}%`, `${TERRAIN_LABEL[k]}${f?.terrain && k !== "down" ? ` · ceiling ${f.terrain.w} W` : ""}`];
   if (f?.band) parts.push(`band ${f.band.label ? f.band.label + " " : ""}${f.band.lo}–${f.band.hi} W`);
+  const hb = routeUi.bands?.find((b) => d >= b.d0 && d < b.d1 && b.feas && b.feas.verdict !== "ok");
+  if (hb) parts.push(`<span style="color:#ffb3b3">⚠ ${hb.feas.verdict === "no" ? "too variable for this band" : "hard to hold this band"} (${Math.round(hb.feas.okShare * 100)}% holdable)</span>`);
   if (f) parts.push(`~${fmtHM(f.t)} in · ${f.power} W${f.gearLimited ? " · lowest gear" : ""}`);
   return parts.join("<br>");
 }
@@ -347,9 +357,20 @@ function openBand(d0, d1) {
   $("bandType").value = climb ? "climb" : "steady";
   $("bandLabel").value = "";
   $("bandInfo").textContent = `${((d1 - d0) / 1000).toFixed(1)} km at ${grade.toFixed(1)}% avg, ~${Math.max(1, Math.round((f1.t - f0.t) / 60))} min. Ceiling there: ${top} W.`;
+  checkBand();
   $("bandDlg").showModal();
   $("bandLabel").focus();
 }
+function checkBand() {
+  const b = { d0: Number($("bandFrom").value) * 1000, d1: Number($("bandTo").value) * 1000, lo: Number($("bandLow").value), hi: Number($("bandHigh").value) };
+  const el = $("bandCheck");
+  if (!(b.d1 > b.d0) || !(b.hi >= b.lo)) { el.textContent = ""; return; }
+  const f = bandFeasibility(state.route, state.plan, b);
+  el.textContent = (f.verdict === "ok" ? "✓ " : "⚠ ") + describeFeasibility(f, b) + (f.verdict === "ok" ? "" : " Try a shorter stretch: just the climb.");
+  el.className = "msg " + (f.verdict === "ok" ? "ok" : f.verdict === "hard" ? "warn" : "err");
+}
+for (const id of ["bandFrom", "bandTo", "bandLow", "bandHigh"]) $(id).addEventListener("input", checkBand);
+
 $("bandDlg").addEventListener("close", () => {
   if ($("bandDlg").returnValue !== "ok") return;
   const from = Number($("bandFrom").value), to = Number($("bandTo").value);

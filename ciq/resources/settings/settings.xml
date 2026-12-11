@@ -1,0 +1,8 @@
+<settings>
+    <setting propertyKey="@Properties.planCode" title="@Strings.PlanCodeTitle">
+        <settingConfig type="alphaNumeric"/>
+    </setting>
+    <setting propertyKey="@Properties.baseUrl" title="@Strings.BaseUrlTitle">
+        <settingConfig type="alphaNumeric"/>
+    </setting>
+</settings>

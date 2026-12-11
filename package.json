@@ -5,7 +5,9 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "build": "node tools/build.mjs",
-    "vendor": "esbuild tools/codemirror-entry.js --bundle --format=esm --minify --outfile=app/vendor/codemirror.js"
+    "vendor": "esbuild tools/codemirror-entry.js --bundle --format=esm --minify --outfile=app/vendor/codemirror.js",
+    "parity": "sh tools/parity.sh",
+    "ciq": "sh -c 'SDK=\"$(cat \"$HOME/Library/Application Support/Garmin/ConnectIQ/current-sdk.cfg\")\"; \"$SDK/bin/monkeyc\" -d edge1040 -f ciq/monkey.jungle -o ciq/bin/Directeur.prg -y \"${CIQ_KEY:-$HOME/.config/connectiq/developer_key.der}\" -l 0'"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",

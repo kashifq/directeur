@@ -53,20 +53,21 @@ export function drawScreen(ctx, fr, plan, overlay) {
   const pbg = fr.powerMissing ? "#eee" : spike ? C.redBg : C.bg;
   ctx.fillStyle = pbg;
   ctx.fillRect(0, y, SCREEN_W, 124);
-  text(ctx, "30s POWER", 10, y + 20, 12, C.dim);
+  text(ctx, "3s POWER", 10, y + 20, 12, C.dim);
   if (fr.powerMissing) {
     text(ctx, "––", 10, y + 92, 72, C.dim, "left", "700");
     text(ctx, "no power", SCREEN_W - 10, y + 60, 15, C.dim, "right");
   } else {
-    text(ctx, String(r0(fr.p30)), 10, y + 92, 76, spike ? C.red : C.ink, "left", "700");
+    // Big number: 3 s power, to ride by. Ceilings, bands and alerts judge the 30 s average, shown small.
+    text(ctx, String(r0(fr.p3)), 10, y + 92, 76, spike ? C.red : C.ink, "left", "700");
     ctx.font = `700 76px system-ui, sans-serif`;
-    const w = ctx.measureText(String(r0(fr.p30))).width;
+    const w = ctx.measureText(String(r0(fr.p3))).width;
     text(ctx, "W", 14 + w, y + 92, 22, C.dim);
+    text(ctx, `30s ${r0(fr.p30)}`, 10, y + 114, 13, spike ? C.red : C.dim, "left", "600");
     // Right column: ceiling or VI status.
     const rx = SCREEN_W - 10;
     if (fr.htfuNow) {
-      text(ctx, "HTFU!", rx, y + 62, 30, C.red, "right", "800");
-      text(ctx, "pedal", rx, y + 84, 15, C.red, "right", "700");
+      text(ctx, "HTFU!", rx, y + 70, 30, C.red, "right", "800");
     } else if (fr.gearLimited && fr.terrain && fr.p30 > fr.terrain.w) {
       text(ctx, "lowest gear", rx, y + 42, 12, C.dim, "right");
       text(ctx, `≤ ${fr.terrain.w}`, rx, y + 70, 28, C.dim, "right", "700");

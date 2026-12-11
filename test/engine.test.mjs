@@ -6,19 +6,41 @@ import { runPlan } from "../engine/engine.js";
 const plan = (body) => parseDP1(`DP1 t\n@ time\n${body}\nEND\n`).plan;
 const ride = (n, f) => Array.from({ length: n }, (_, i) => ({ dist: i * 8, power: f(i), hr: 130, lap: false }));
 
-test("steady power: VI 1.0, no VI alerts, ceiling above power", () => {
+test("steady power: VI 1.0, no alerts, ceiling above power", () => {
   const r = runPlan(plan("R vi max=1.2"), ride(3600, () => 150));
   assert.ok(Math.abs(r.stats.rideVI - 1) < 1e-6);
-  assert.equal(r.stats.viAlerts, 0);
+  assert.equal(r.alerts.length, 0);
   const last = r.frames.at(-1);
   assert.ok(last.ceiling === null || last.ceiling > 150);
 });
 
-test("surgy riding trips the VI rule", () => {
-  // 60 s at 300 W, 60 s at 0 W: VI well above 1.2
-  const r = runPlan(plan("R vi max=1.2"), ride(3600, (i) => (Math.floor(i / 60) % 2 ? 0 : 300)));
+test("coasting on the flat: counts in VI and triggers HTFU after 8 s", () => {
+  // 60 s at 250 W, 60 s coasting, on the flat at 8 m/s
+  const r = runPlan(plan("R vi max=1.2"), ride(3600, (i) => (Math.floor(i / 60) % 2 ? 0 : 250)));
   assert.ok(r.stats.rideVI > 1.2);
-  assert.ok(r.stats.viAlerts > 0);
+  const h = r.alerts.filter((a) => a.kind === "htfu");
+  assert.ok(h[0].t >= 60 + 8 && h[0].t <= 60 + 12, `first HTFU at ${h[0].t}`); // coast starts at t=61; braking check needs a few s of speed history
+  assert.equal(r.stats.htfu, h.length);
+});
+
+test("coasting downhill: excluded from the VI and no HTFU", () => {
+  // same pattern, but every coasting minute is a 5% descent
+  let alt = 500;
+  const samples = ride(3600, (i) => (Math.floor(i / 60) % 2 ? 0 : 250)).map((s, i) => {
+    if (Math.floor(i / 60) % 2) alt -= 0.4; // 8 m/s at -5%
+    return { ...s, alt };
+  });
+  const r = runPlan(plan("R vi max=1.2"), samples);
+  assert.equal(r.stats.htfu, 0);
+  assert.ok(r.stats.rideVI < 1.05, `actionable VI ${r.stats.rideVI}`);
+  assert.ok(r.stats.tpVI > 1.3, `TrainingPeaks VI ${r.stats.tpVI}`);
+});
+
+test("stopped seconds (zero speed) never count and never nag", () => {
+  const samples = ride(1200, () => 200).map((s, i) => (i >= 600 && i < 700 ? { ...s, power: 0, dist: 600 * 8 } : i >= 700 ? { ...s, dist: s.dist - 100 * 8 } : s));
+  const r = runPlan(plan("R vi max=1.2 warm=60"), samples);
+  assert.equal(r.stats.htfu, 0);
+  assert.ok(r.stats.rideVI < 1.02);
 });
 
 test("fuel by kJ: prompt at 180 kJ (900 s at 200 W), lap acknowledges", () => {

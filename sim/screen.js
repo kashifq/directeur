@@ -49,8 +49,8 @@ export function drawScreen(ctx, fr, plan, overlay) {
 
   // Power block.
   let y = 26;
-  const spike = fr.viState === "spike" || (fr.capW && fr.p10 > fr.capW);
-  const pbg = fr.powerMissing ? "#eee" : spike ? C.redBg : fr.viState === "over" ? C.amberBg : C.bg;
+  const spike = fr.viState === "spike" || (fr.capW && fr.p10 > fr.capW) || fr.htfuNow;
+  const pbg = fr.powerMissing ? "#eee" : spike ? C.redBg : C.bg;
   ctx.fillStyle = pbg;
   ctx.fillRect(0, y, SCREEN_W, 124);
   text(ctx, "30s POWER", 10, y + 20, 12, C.dim);
@@ -64,12 +64,15 @@ export function drawScreen(ctx, fr, plan, overlay) {
     text(ctx, "W", 14 + w, y + 92, 22, C.dim);
     // Right column: ceiling or VI status.
     const rx = SCREEN_W - 10;
-    if (fr.ceiling != null) {
+    if (fr.htfuNow) {
+      text(ctx, "HTFU!", rx, y + 62, 30, C.red, "right", "800");
+      text(ctx, "pedal", rx, y + 84, 15, C.red, "right", "700");
+    } else if (fr.ceiling != null) {
       text(ctx, "ceiling", rx, y + 42, 12, C.dim, "right");
       text(ctx, `≤ ${fr.ceiling}`, rx, y + 70, 28, spike ? C.red : C.ink, "right", "700");
     } else if (fr.viState === "over") {
-      text(ctx, fr.viCause === "coast" ? "keep" : "smooth", rx, y + 52, 18, C.amber, "right", "700");
-      text(ctx, fr.viCause === "coast" ? "pedalling" : "it out", rx, y + 74, 18, C.amber, "right", "700");
+      text(ctx, "ride", rx, y + 52, 18, C.amber, "right", "700");
+      text(ctx, "steady", rx, y + 74, 18, C.amber, "right", "700");
     } else if (fr.viState === "warm") {
       text(ctx, "warming up", rx, y + 60, 14, C.dim, "right");
     }
@@ -78,14 +81,13 @@ export function drawScreen(ctx, fr, plan, overlay) {
   y += 124;
   hline(ctx, y);
 
-  // VI row.
-  const viCol = (v) => (v == null ? C.dim : v > (plan?.rules?.vi?.max ?? 1.2) ? C.amber : C.green);
-  text(ctx, "VI 20m", 10, y + 22, 12, C.dim);
-  text(ctx, fr.winVI == null ? "–" : fr.winVI.toFixed(2), 10, y + 48, 26, viCol(fr.winVI), "left", "700");
-  text(ctx, "VI ride", 104, y + 22, 12, C.dim);
-  text(ctx, fr.rideVI == null ? "–" : fr.rideVI.toFixed(2), 104, y + 48, 26, viCol(fr.rideVI), "left", "700");
-  text(ctx, "coasting", SCREEN_W - 10, y + 22, 12, C.dim, "right");
-  text(ctx, fr.coastPct == null ? "–" : `${Math.round(fr.coastPct)}%`, SCREEN_W - 10, y + 48, 26, fr.coastPct >= 15 ? C.amber : C.ink, "right", "700");
+  // VI row: one VI (the actionable one) and the HTFU count.
+  const viMax = plan?.rules?.vi?.max ?? 1.2;
+  text(ctx, "VI", 10, y + 22, 12, C.dim);
+  text(ctx, fr.rideVI == null ? "–" : fr.rideVI.toFixed(2), 10, y + 50, 30, fr.rideVI == null ? C.dim : fr.rideVI > viMax ? C.amber : C.green, "left", "700");
+  text(ctx, `target ≤ ${viMax}`, 92, y + 48, 13, C.dim);
+  text(ctx, "HTFU", SCREEN_W - 10, y + 22, 12, C.dim, "right");
+  text(ctx, String(fr.htfu ?? 0), SCREEN_W - 10, y + 50, 30, fr.htfu ? C.red : C.ink, "right", "700");
   y += 60;
   hline(ctx, y);
 

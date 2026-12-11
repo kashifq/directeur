@@ -2,7 +2,7 @@
 // This is the behaviour the Connect IQ field must reproduce; keep it plain (arrays, numbers, no libs).
 
 const DEFAULTS = {
-  vi: { max: 1.2, win: 1200, spike: 30, warm: 600, cool: 60, over: 900, coast: 10, coastpct: 15 },
+  vi: { max: 1.2, win: 1200, spike: 30, warm: 600, cool: 60, coast: 10, desc: -2, gwin: 30, stop: 1.5, slow: 4.2, brake: 0.35, nudge: 8, nudgecool: 120 },
   cap: { avg: 10, cool: 60 },
   fuel: { g: 30, ack: "lap", remind: 300 },
   drink: { s: 1200 },
@@ -24,6 +24,21 @@ function tailMean(arr, n) {
   return s / k;
 }
 
+/** Power history with NP/AP running sums (NP: 4th-power mean of the 30 s rolling average). */
+class NPAcc {
+  constructor() { this.p = []; this.r4 = []; this.sumP = 0; this.sumR4 = 0; this.nR4 = 0; }
+  push(p) {
+    this.p.push(p);
+    let r4 = NaN;
+    if (this.p.length >= 30) { r4 = tailMean(this.p, 30) ** 4; this.sumR4 += r4; this.nR4++; }
+    this.r4.push(r4);
+    this.sumP += p;
+  }
+  get ap() { return this.p.length ? this.sumP / this.p.length : 0; }
+  get np() { return this.nR4 ? (this.sumR4 / this.nR4) ** 0.25 : null; }
+  get vi() { const np = this.np, ap = this.ap; return np && ap > 0 ? np / ap : null; }
+}
+
 export class Engine {
   constructor(plan) {
     this.plan = plan;
@@ -33,13 +48,19 @@ export class Engine {
     this.drink = ruleCfg(plan, "drink");
 
     this.t = 0;
-    this.p = [];          // power history, 1 Hz
-    this.r4 = [];         // (30 s rolling avg)^4, NaN for the first 29 s
+    // Two power histories:
+    //  all  - every second with power: NP/AP as Garmin and TrainingPeaks show them
+    //  act  - "actionable" seconds only: moving, and not coasting downhill. The VI rule works on this,
+    //         so unavoidable descent coasting (and stops) never count against you.
+    this.all = new NPAcc();
+    this.act = new NPAcc();
+    this.p = this.all.p;  // shorthand: recent power for 3/10/30 s averages, fuel ETA, caps
     this.hr = [];
     this.kj = 0;
-    this.rideSumP = 0;
-    this.rideSumR4 = 0;
-    this.rideNR4 = 0;
+    this.trk = [];        // recent {d, a} for grade over the last `gwin` metres
+    this.distH = [];      // last 7 distances, for speed and deceleration
+    this.coastRun = 0;    // seconds of continuous coasting where you should be pedalling
+    this.htfu = 0;
     this.bandIdx = 0;
     this.eventIdx = 0;
     this.lastAlert = {};  // kind -> t of last alert
@@ -73,38 +94,66 @@ export class Engine {
     const p = missing ? null : s.power;
     const alerts = [];
 
-    // --- power history, NP/AP (history holds only seconds with power) ---
+    // --- terrain: speed and grade ---
+    const vc = this.vi ?? DEFAULTS.vi;
+    const D = this.distH;
+    D.push(s.dist);
+    if (D.length > 7) D.shift();
+    const n = D.length;
+    // speed over the last 2 s; deceleration = drop vs. the 2 s ending 3 s earlier
+    const speed = n > 2 ? (D[n - 1] - D[n - 3]) / 2 : n > 1 ? D[n - 1] - D[n - 2] : 0;
+    const speedBefore = n === 7 ? (D[3] - D[1]) / 2 : speed;
+    const decel = (speedBefore - speed) / 3;
+    if (s.alt != null) {
+      this.trk.push({ d: s.dist, a: s.alt });
+      while (this.trk.length > 2 && s.dist - this.trk[1].d >= vc.gwin) this.trk.shift();
+    }
+    const t0 = this.trk[0], dd = t0 ? s.dist - t0.d : 0;
+    const grade = dd > vc.gwin / 3 ? ((s.alt - t0.a) / dd) * 100 : 0;
+
+    const moving = speed >= vc.stop;
+    const coasting = !missing && p < vc.coast;
+    const downhill = grade <= vc.desc;
+
+    // --- power histories ---
     if (!missing) {
-      this.p.push(p);
-      let r4 = NaN;
-      if (this.p.length >= 30) {
-        const r30 = tailMean(this.p, 30);
-        r4 = r30 ** 4;
-        this.rideSumR4 += r4;
-        this.rideNR4 += 1;
-      }
-      this.r4.push(r4);
-      this.rideSumP += p;
+      this.all.push(p);
       this.kj += p / 1000;
+      if (moving && !(coasting && downhill)) this.act.push(p);
     }
     if (s.hr != null) this.hr.push(s.hr);
+
+    // Coasting where you should be pedalling: moving at speed, not downhill, not braking for something.
+    const braking = decel > vc.brake || speed < vc.slow;
+    this.coastRun = moving && coasting && !downhill && !braking ? this.coastRun + 1 : 0;
 
     const p3 = tailMean(this.p, 3);
     const p10 = tailMean(this.p, 10);
     const p30 = tailMean(this.p, 30);
-    const rideAP = this.p.length ? this.rideSumP / this.p.length : 0;
-    const rideNP = this.rideNR4 ? (this.rideSumR4 / this.rideNR4) ** 0.25 : null;
-    const rideVI = rideNP && rideAP > 0 ? rideNP / rideAP : null;
+    const rideAP = this.all.ap, rideNP = this.all.np;
+    const rideVI = this.act.vi;   // the actionable VI: the one the field shows
+    const tpVI = this.all.vi;     // what TrainingPeaks will show; for the simulator's summary only
 
     const frame = {
       t, pos: this.position(s), dist: s.dist, power: p, powerMissing: missing, p3, p10, p30, hr: s.hr ?? null,
-      kj: this.kj, rideAP, rideNP, rideVI, winVI: null, ceiling: null, viState: "off",
+      kj: this.kj, rideAP, rideNP, rideVI, tpVI, winVI: null, ceiling: null, viState: "off",
+      grade, speed, coastRun: this.coastRun, htfuNow: false, htfu: this.htfu,
       band: null, bandState: null, fuel: null, drink: null, nextEvent: null, lap: !!s.lap, alerts,
     };
 
     // --- VI rule ---
-    if (this.vi && !missing) this.evalVI(frame, alerts);
-    else if (this.vi) frame.viState = "nopower";
+    if (this.vi) {
+      if (!missing) this.evalVI(frame, alerts);
+      else frame.viState = "nopower";
+      // HTFU: coasting on the flat or uphill.
+      const c = this.vi;
+      frame.htfuNow = this.coastRun >= c.nudge;
+      if (frame.htfuNow && this.cooled("htfu", t, c.nudgecool)) {
+        this.htfu++;
+        this.alert(alerts, "htfu", "warn", "HTFU!", "Coasting on the flat. Pedal.");
+      }
+      frame.htfu = this.htfu;
+    }
 
     // --- cap rule ---
     if (this.cap) {
@@ -155,72 +204,64 @@ export class Engine {
 
   evalVI(frame, alerts) {
     const c = this.vi, t = this.t;
-    const n = this.p.length;
+    const P = this.act.p, R4 = this.act.r4;
+    const n = P.length;
     const winStart = Math.max(0, n - c.win);
 
-    // Current rolling-window VI.
-    let sp = 0, s4 = 0, k4 = 0, coasting = 0;
-    for (let i = winStart; i < n; i++) {
-      sp += this.p[i];
-      if (this.p[i] < c.coast) coasting++;
-      if (!Number.isNaN(this.r4[i])) { s4 += this.r4[i]; k4++; }
-    }
+    // Rolling-window actionable VI (for the simulator's chart).
+    let sp = 0, s4 = 0, k4 = 0;
+    for (let i = winStart; i < n; i++) { sp += P[i]; if (!Number.isNaN(R4[i])) { s4 += R4[i]; k4++; } }
     const wn = n - winStart;
     frame.winVI = k4 && sp > 0 ? (s4 / k4) ** 0.25 / (sp / wn) : null;
-    frame.coastPct = wn ? (100 * coasting) / wn : 0;
 
     if (n < c.warm) { frame.viState = "warm"; return; }
 
-    // Forward-looking ceiling: the highest steady power P for the next `spike` seconds
+    // Forward-looking ceiling: the highest steady power for the next `spike` seconds
     // that keeps the window VI (after those seconds) at or below max.
     const keepStart = Math.max(0, n - (c.win - c.spike));
     let ksp = 0, ks4 = 0, kk4 = 0;
-    for (let i = keepStart; i < n; i++) { ksp += this.p[i]; if (!Number.isNaN(this.r4[i])) { ks4 += this.r4[i]; kk4++; } }
+    for (let i = keepStart; i < n; i++) { ksp += P[i]; if (!Number.isNaN(R4[i])) { ks4 += R4[i]; kk4++; } }
     const keepN = n - keepStart;
-    // Suffix sums of the last 29 actual seconds, for the 30 s rolling average during the hypothetical spike.
-    const last = this.p.slice(-29);
+    const last = P.slice(-29);
     const suf = new Array(last.length + 1).fill(0);
     for (let i = last.length - 1; i >= 0; i--) suf[i] = suf[i + 1] + last[i];
     const spike = c.spike;
-    const viAt = (P) => {
+    const viAt = (W) => {
       let s4h = ks4, kh = kk4;
       for (let k = 1; k <= spike; k++) {
-        // 30 s window at hypothetical second k: last (30-k) actual seconds + k seconds at P.
-        const actualN = Math.max(0, 30 - k);
-        const fromIdx = last.length - Math.min(actualN, last.length);
-        const r = (suf[fromIdx] + k * P) / (Math.min(actualN, last.length) + k);
+        // 30 s window at hypothetical second k: last (30-k) actual seconds + k seconds at W.
+        const actualN = Math.min(Math.max(0, 30 - k), last.length);
+        const r = (suf[last.length - actualN] + k * W) / (actualN + k);
         s4h += r ** 4; kh++;
       }
-      const ap = (ksp + spike * P) / (keepN + spike);
+      const ap = (ksp + spike * W) / (keepN + spike);
       return ap > 0 ? (s4h / kh) ** 0.25 / ap : Infinity;
     };
 
-    // VI(P) is roughly U-shaped: find its minimum, then the largest P to the right that stays <= max.
+    // VI(W) is roughly U-shaped: find its minimum, then the largest W to the right that stays <= max.
     let a = 0, b = MAX_W;
     const g = (Math.sqrt(5) - 1) / 2;
     for (let i = 0; i < 30; i++) {
       const x1 = b - g * (b - a), x2 = a + g * (b - a);
       if (viAt(x1) < viAt(x2)) b = x2; else a = x1;
     }
-    const pMin = (a + b) / 2;
-    if (viAt(pMin) > c.max) {
-      // No 30 s effort can fix the window from here. Never tell the rider to push harder:
-      // say what is driving it (coasting vs. surging) instead.
+    const wMin = (a + b) / 2;
+    if (viAt(wMin) > c.max) {
+      // Already over and no 30 s effort fixes it: no ceiling, never "push harder". Just ride steady.
       frame.viState = "over";
-      frame.ceiling = null;
-      frame.viCause = frame.coastPct >= c.coastpct ? "coast" : "surge";
-      if (this.cooled("viover", this.t, c.over))
-        this.alert(alerts, "viover", "warn", `VI ${frame.winVI.toFixed(2)} (${c.win / 60} min)`,
-          frame.viCause === "coast" ? `Coasting ${Math.round(frame.coastPct)}%: keep the legs turning` : "Smooth out the surges");
       return;
     }
-    let lo = pMin, hi = MAX_W;
-    if (viAt(hi) <= c.max) { frame.viState = "ok"; frame.ceiling = null; return; }
+    let lo = wMin, hi = MAX_W;
+    if (viAt(hi) <= c.max) { frame.viState = "ok"; return; }
     for (let i = 0; i < 25; i++) { const m = (lo + hi) / 2; if (viAt(m) <= c.max) lo = m; else hi = m; }
-    frame.ceiling = Math.floor(lo);
+    // Only a ceiling you could actually hit is worth showing: at or below CP (or the cap rule).
+    const limit = Math.min(this.cap?.w ?? Infinity, this.plan.params.cp ?? Infinity);
+    const ceil = Math.floor(lo);
+    if (ceil > limit || !Number.isFinite(limit) && ceil > 2.5 * this.act.ap) { frame.viState = "ok"; return; }
+    frame.ceiling = ceil;
     frame.viState = frame.p30 > frame.ceiling ? "spike" : "ok";
     if (frame.viState === "spike" && this.cooled("vispike", t, c.cool))
-      this.alert(alerts, "vispike", "warn", "Ease off", `Keep 30s under ${frame.ceiling} W (VI ${c.max})`);
+      this.alert(alerts, "vispike", "warn", "Ease off", `Keep 30s under ${frame.ceiling} W`);
   }
 
   evalFuel(frame, alerts, lap) {
@@ -293,8 +334,9 @@ export function runPlan(plan, samples, opts = {}) {
   return {
     frames, alerts,
     stats: {
-      seconds: eng.t, kj: eng.kj, rideAP: last?.rideAP ?? 0, rideNP: last?.rideNP ?? null, rideVI: last?.rideVI ?? null,
-      viAlerts: alerts.filter((a) => a.kind.startsWith("vi")).length,
+      seconds: eng.t, kj: eng.kj, rideAP: last?.rideAP ?? 0, rideNP: last?.rideNP ?? null,
+      rideVI: last?.rideVI ?? null, tpVI: last?.tpVI ?? null,
+      surgeAlerts: alerts.filter((a) => a.kind === "vispike").length, htfu: eng.htfu,
       ...eng.stats(),
     },
   };

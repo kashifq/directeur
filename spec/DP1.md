@@ -29,7 +29,7 @@ Status: **draft**. Every field below can still change until the first ride on th
 
 | Kind | Parameters | Behaviour |
 |---|---|---|
-| `vi` | `max=1.2` `win=1200` (s) `spike=30` (s) | Shows the VI for the whole ride and over the rolling window. Works out the live spike ceiling: the highest `spike`-second power that keeps the window's VI at or below `max`. Alerts when you go over it. |
+| `vi` | `max=1.2` `win=1200` (s) `spike=30` (s) `warm=600` (s) `cool=60` (s) `coast=10` (W) `desc=-2` (%) `stop=1.5` (m/s) `nudge=8` (s) `nudgecool=120` (s) | Works on the **actionable VI**: NP/AP over seconds where you are moving (speed ≥ `stop`) and not coasting downhill (power < `coast` on a grade ≤ `desc`, measured over the last 100 m). Descents and stops never count against you. Shows that VI for the ride. Works out the live **surge ceiling**: the highest `spike`-second power that keeps the rolling `win` VI at or below `max`, and alerts "Ease off" when you are over it (every `cool` seconds at most). **HTFU**: coasting for `nudge` seconds while moving and not downhill alerts "HTFU!" (every `nudgecool` seconds at most). |
 | `cap` | `w=<W>` and/or `hr=<bpm>` | A hard ceiling with an alert. |
 | `fuel` | `g=<grams>` `kj=<kJ>` or `s=<sec>` `ack=lap` | Carb prompt every `kj` kilojoules (or every `s` seconds). With `ack=lap`, pressing lap logs "ate" and resets the counter. |
 | `drink` | `s=<sec>` | Fluid prompt on a timer. |

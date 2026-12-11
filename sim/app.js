@@ -63,7 +63,8 @@ function renderStats() {
   const rows = [
     ["Moving time", fmtClock(s.seconds)], ["Work", `${r(s.kj)} kJ`],
     ["NP", `${r(s.rideNP)} W`], ["AP", `${r(s.rideAP)} W`],
-    ["VI (ride)", r(s.rideVI, 2)], ["VI alerts", s.viAlerts],
+    ["VI (actionable)", r(s.rideVI, 2)], ["VI (TrainingPeaks)", r(s.tpVI, 2)],
+    ["HTFU nudges", s.htfu], ["Surge alerts", s.surgeAlerts],
     ["Fuel prompts", s.fuelPrompts], ["Eaten (LAP)", `${s.fuelEaten} · ${s.carbsG} g`],
     ["Carbs / hour", `${r(s.carbsG / (s.seconds / 3600))} g`], ["Avg delay", s.avgFuelDelayS == null ? "–" : `${r(s.avgFuelDelayS / 60, 1)} min`],
     ["Drink prompts", s.drinkPrompts],
@@ -72,7 +73,7 @@ function renderStats() {
   $("stats").innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
 }
 
-const KIND_COLOR = { fuel: "#e08a00", ate: "#1f8a4c", drink: "#1d6fd1", viover: "#d62828", vispike: "#d62828", capw: "#d62828", caphr: "#d62828", event: "#7b3fbf" };
+const KIND_COLOR = { fuel: "#e08a00", ate: "#1f8a4c", drink: "#1d6fd1", htfu: "#d62828", vispike: "#d62828", capw: "#d62828", caphr: "#d62828", event: "#7b3fbf" };
 
 function renderAlerts() {
   const tb = $("alerts");

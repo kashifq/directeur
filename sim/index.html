@@ -60,7 +60,8 @@
     <div class="panel">
       <h2>Ride</h2>
       <select id="rideSelect">
-        <option value="../samples/endurance-5h.csv.gz">Sample: 5 h endurance, 89 km (no GPS)</option>
+        <option value="../samples/endurance-5h.csv.gz">Sample: hilly solo, 5 h, 89 km, +1,330 m (no GPS)</option>
+        <option value="../samples/steady-4h.csv.gz">Sample: steady solo, 4 h, 84 km, +670 m (no GPS)</option>
       </select>
       <label>Or load your own (.fit, .fit.gz, .csv)</label>
       <input type="file" id="rideFile" accept=".fit,.gz,.csv">
@@ -99,8 +100,8 @@
       </div>
       <div class="legend">
         <span><i style="background:#333"></i>30 s power</span>
-        <span><i style="background:#d62828"></i>VI ceiling</span>
-        <span><i style="background:#e08a00"></i>VI (rolling) / fuel prompt</span>
+        <span><i style="background:#d62828"></i>surge ceiling / HTFU</span>
+        <span><i style="background:#e08a00"></i>actionable VI (20 min) / fuel prompt</span>
         <span><i style="background:#1f8a4c"></i>ate (LAP)</span>
         <span><i style="background:#1d6fd1"></i>drink</span>
         <span><i style="background:#7b3fbf"></i>event</span>

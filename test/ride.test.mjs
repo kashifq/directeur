@@ -23,3 +23,11 @@ test("public sample loads", async () => {
   assert.ok(samples.length > 17000);
   assert.equal(samples.filter((s) => s.lap).length, 1);
 });
+
+test("steady ride passes VI 1.2, hilly ride is mostly descents (private FITs, skipped if absent)", { skip: !existsSync("local/steady.fit.gz") || !existsSync("local/ride.fit.gz") }, async () => {
+  const run = async (f) => runPlan(plan, (await loadRide(new Uint8Array(readFileSync(f)), gunzip)).samples).stats;
+  const steady = await run("local/steady.fit.gz"), hilly = await run("local/ride.fit.gz");
+  assert.ok(steady.rideVI < 1.2, `steady actionable VI ${steady.rideVI}`);
+  assert.ok(hilly.tpVI > 1.35, `hilly TP VI ${hilly.tpVI}`);
+  assert.ok(hilly.rideVI < hilly.tpVI - 0.05, `hilly actionable VI ${hilly.rideVI} vs TP ${hilly.tpVI}`);
+});

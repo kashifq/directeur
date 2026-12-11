@@ -67,6 +67,10 @@ export function drawScreen(ctx, fr, plan, overlay) {
     if (fr.htfuNow) {
       text(ctx, "HTFU!", rx, y + 62, 30, C.red, "right", "800");
       text(ctx, "pedal", rx, y + 84, 15, C.red, "right", "700");
+    } else if (fr.gearLimited && fr.terrain && fr.p30 > fr.terrain.w) {
+      text(ctx, "lowest gear", rx, y + 42, 12, C.dim, "right");
+      text(ctx, `≤ ${fr.terrain.w}`, rx, y + 70, 28, C.dim, "right", "700");
+      text(ctx, "can't go easier", rx, y + 92, 12, C.dim, "right");
     } else if (fr.terrain || fr.ceiling != null) {
       // The lower of the coach's terrain ceiling and the VI surge ceiling.
       const tw = fr.terrain?.w ?? Infinity, vw = fr.ceiling ?? Infinity;

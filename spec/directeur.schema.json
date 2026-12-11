@@ -48,6 +48,22 @@
         "weight_kg": {
           "type": "number",
           "description": "Rider weight in kg."
+        },
+        "lowest_gear_chainring": {
+          "type": "number",
+          "description": "Teeth on the chainring of your lowest gear. With the cog and wheel size, lets the field tell when you're in your lowest gear (from speed and cadence) and stop ceiling alerts when you can't go easier."
+        },
+        "lowest_gear_cog": {
+          "type": "number",
+          "description": "Teeth on the largest cog."
+        },
+        "wheel_circumference_mm": {
+          "type": "number",
+          "description": "Wheel circumference in mm (700x32c is about 2155)."
+        },
+        "min_cadence_rpm": {
+          "type": "number",
+          "description": "The cadence you won't go below. In the lowest gear at or under this (+5), you're gear-limited: no ceiling alerts. Default 60."
         }
       }
     },

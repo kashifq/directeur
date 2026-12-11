@@ -5,6 +5,10 @@ rider:
   ftp_w: 190
   lt1_w: 140
   weight_kg: 74
+  lowest_gear_chainring: 30   # 30x34: in it at <= 65 rpm = gear-limited, no ceiling alerts
+  lowest_gear_cog: 34
+  wheel_circumference_mm: 2155  # 700x32c
+  min_cadence_rpm: 60
 rules:
   terrain_ceilings:      # coach's ceilings
     flat_w: 145

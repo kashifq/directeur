@@ -29,7 +29,10 @@ export const RULES = {
   drinking: { code: "drink", keys: { every_s: "s" } },
 };
 
-const PARAMS = { ftp_w: "ftp", lt1_w: "lt1", cp_w: "cp", w_prime_j: "wp", max_hr: "hrmax", weight_kg: "kg" };
+const PARAMS = {
+  ftp_w: "ftp", lt1_w: "lt1", cp_w: "cp", w_prime_j: "wp", max_hr: "hrmax", weight_kg: "kg",
+  lowest_gear_chainring: "ring", lowest_gear_cog: "cog", wheel_circumference_mm: "wheel", min_cadence_rpm: "minrpm",
+};
 const ANCHORS = { time: "time", distance: "dist", course: "course" };
 const BAND_TYPES = { steady: "s", climb: "c", hard: "h", recover: "r", free: "f" };
 const BAND_METRICS = { watts: "w", hr: "hr", pct_ftp: "pcp" };
@@ -157,6 +160,10 @@ const DOCS = {
   course_length_m: "Course length in metres (course anchor).",
   "rider.ftp_w": "FTP in watts.", "rider.lt1_w": "LT1 (first lactate threshold) in watts.", "rider.cp_w": "Critical power in watts (if different from FTP).",
   "rider.w_prime_j": "W′ in joules.", "rider.max_hr": "Maximum heart rate.", "rider.weight_kg": "Rider weight in kg.",
+  "rider.lowest_gear_chainring": "Teeth on the chainring of your lowest gear. With the cog and wheel size, lets the field tell when you're in your lowest gear (from speed and cadence) and stop ceiling alerts when you can't go easier.",
+  "rider.lowest_gear_cog": "Teeth on the largest cog.",
+  "rider.wheel_circumference_mm": "Wheel circumference in mm (700x32c is about 2155).",
+  "rider.min_cadence_rpm": "The cadence you won't go below. In the lowest gear at or under this (+5), you're gear-limited: no ceiling alerts. Default 60.",
   "terrain_ceilings": "Coach's power ceilings by terrain. Alerts when the average power goes over the ceiling for the terrain you're on.",
   "terrain_ceilings.flat_w": "Ceiling on flat and rolling terrain (W).",
   "terrain_ceilings.climb_w": "Ceiling on climbs (W).",

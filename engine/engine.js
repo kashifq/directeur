@@ -62,6 +62,11 @@ export class Engine {
     this.cap = ruleCfg(plan, "cap");
     this.ceil = ruleCfg(plan, "ceil");
     this.ftp = plan.params.ftp ?? plan.params.cp ?? null;
+    // Lowest gear, as metres travelled per crank turn: ring/cog x wheel circumference.
+    const P = plan.params;
+    this.lowestDev = P.ring && P.cog ? (P.ring / P.cog) * ((P.wheel ?? 2155) / 1000) : null;
+    this.minRpm = P.minrpm ?? 60;
+    this.gearLimitedAt = -Infinity;
     this.fuel = ruleCfg(plan, "fuel");
     this.drink = ruleCfg(plan, "drink");
 
@@ -141,6 +146,12 @@ export class Engine {
     }
     if (s.hr != null) this.hr.push(s.hr);
 
+    // Gear-limited: in the lowest gear (speed / cadence ~ lowest development) at low cadence:
+    // you can't ride any easier, so ceilings must not nag. Held for 10 s to cover the 30 s average's lag.
+    const cad = s.cad ?? null;
+    if (this.lowestDev && cad > 20 && speed > 0.5 && speed / (cad / 60) <= this.lowestDev * 1.06 && cad <= this.minRpm + 5) this.gearLimitedAt = t;
+    const gearLimited = t - this.gearLimitedAt <= 10;
+
     // Coasting where you should be pedalling: moving at speed, not downhill, not braking for something.
     const braking = decel > vc.brake || speed < vc.slow;
     this.coastRun = moving && coasting && !downhill && !braking ? this.coastRun + 1 : 0;
@@ -155,7 +166,7 @@ export class Engine {
     const frame = {
       t, pos: this.position(s), dist: s.dist, power: p, powerMissing: missing, p3, p10, p30, hr: s.hr ?? null,
       kj: this.kj, rideAP, rideNP, rideVI, tpVI, winVI: null, ceiling: null, viState: "off",
-      grade, speed, coastRun: this.coastRun, htfuNow: false, htfu: this.htfu,
+      grade, speed, cad, gearLimited, coastRun: this.coastRun, htfuNow: false, htfu: this.htfu,
       band: null, bandState: null, fuel: null, drink: null, nextEvent: null, lap: !!s.lap, alerts,
     };
 
@@ -281,7 +292,7 @@ export class Engine {
     const ceil = Math.floor(lo);
     if (ceil > limit || !Number.isFinite(limit) && ceil > 2.5 * this.act.ap) { frame.viState = "ok"; return; }
     frame.ceiling = ceil;
-    frame.viState = frame.p30 > frame.ceiling ? "spike" : "ok";
+    frame.viState = frame.p30 > frame.ceiling && !frame.gearLimited ? "spike" : "ok";
     if (frame.viState === "spike" && this.cooled("vispike", t, c.cool))
       this.alert(alerts, "vispike", "warn", "Ease off", `Keep 30s under ${frame.ceiling} W`);
   }
@@ -299,7 +310,8 @@ export class Engine {
     if (w == null) return;
     frame.terrain = { kind, w, grade: g };
     const pa = tailMean(this.p, c.avg);
-    frame.overCeil = !frame.powerMissing && pa > w;
+    frame.overCeil = !frame.powerMissing && pa > w && !frame.gearLimited;
+    if (frame.gearLimited && pa > w) this.gearLimitedOver = (this.gearLimitedOver ?? 0) + 1;
     if (!frame.powerMissing && pa <= w) this.ceilArmed = true;
     const over = frame.overCeil && pa > w + c.tol;
     // Alert once on going over; while still over, remind every `repeat` s. The screen stays red meanwhile.
@@ -384,6 +396,7 @@ export function runPlan(plan, samples, opts = {}) {
       rideVI: last?.rideVI ?? null, tpVI: last?.tpVI ?? null,
       surgeAlerts: alerts.filter((a) => a.kind === "vispike").length, htfu: eng.htfu,
       ceilAlerts: alerts.filter((a) => a.kind === "ceil").length,
+      gearLimitedOverS: eng.gearLimitedOver ?? 0,
       ...eng.stats(),
     },
   };

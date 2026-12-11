@@ -1,6 +1,6 @@
 // YAML editor for rider/plan files: CodeMirror + autocomplete and hover docs from our JSON Schema,
 // and the compiler's own errors as inline diagnostics.
-import { EditorView, basicSetup, keymap, hoverTooltip, indentWithTab, yaml, linter, lintGutter, autocompletion } from "./vendor/codemirror.js";
+import { EditorView, leanSetup, hoverTooltip, yaml, linter, lintGutter, autocompletion } from "./vendor/codemirror.js";
 
 const KEY_LINE = /^(\s*)(-\s+)?([A-Za-z_][\w]*)\s*:/;
 
@@ -106,8 +106,7 @@ export function createYamlEditor(parent, { doc, schema, compile, onChange }) {
     parent,
     doc,
     extensions: [
-      basicSetup,
-      keymap.of([indentWithTab]),
+      leanSetup,
       yaml(),
       lintGutter(),
       linter((v) => compile(v.state.doc.toString()).errors.map((e) => ({ ...locate(v.state.doc, e), severity: "error", message: e })), { delay: 300 }),

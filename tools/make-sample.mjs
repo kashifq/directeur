@@ -10,6 +10,6 @@ const { samples, session } = await loadRide(new Uint8Array(readFileSync(src)), (
 const trim = Number(trimMin) * 60;
 const kept = samples.slice(trim, samples.length - trim);
 const d0 = kept[0].dist;
-const clean = kept.map((s) => ({ dist: s.dist - d0, alt: s.alt, power: s.power, hr: s.hr, lap: s.lap }));
+const clean = kept.map((s) => ({ dist: s.dist - d0, alt: s.alt, power: s.power, hr: s.hr, cad: s.cad, lap: s.lap }));
 writeFileSync(out, gzipSync(samplesToCsv(clean)));
 console.log(`${samples.length}s -> ${clean.length}s, ${(clean.at(-1).dist / 1000).toFixed(1)} km, session NP ${session?.np} AP ${session?.ap}`);

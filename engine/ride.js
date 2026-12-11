@@ -22,8 +22,10 @@ export function samplesFromFit(bytes) {
   for (const r of recs) {
     const ms = +r.timestamp;
     const cur = {
-      clock: ms, dist: r.distance ?? prev?.dist ?? 0, power: r.power ?? null, hr: r.heartRate ?? null,
+      clock: ms, dist: r.distance ?? prev?.dist ?? 0, power: r.power ?? null, hr: r.heartRate ?? null, cad: r.cadence ?? null,
       alt: r.enhancedAltitude ?? r.altitude ?? prev?.alt ?? null, lap: false,
+      // Position (degrees) for route use; never written to the public sample CSV.
+      lat: r.positionLat != null ? r.positionLat * (180 / 2 ** 31) : null, lon: r.positionLong != null ? r.positionLong * (180 / 2 ** 31) : null,
     };
     if (prev) {
       const gap = Math.round((ms - prev.clock) / 1000);
@@ -49,11 +51,11 @@ export function samplesFromFit(bytes) {
   };
 }
 
-// Sample CSV: t,dist,alt,power,hr,lap  (one row per timer second; empty = missing)
+// Sample CSV: t,dist,alt,power,hr,cad,lap  (one row per timer second; empty = missing). No positions, by design.
 export function samplesToCsv(samples) {
   const f = (v, d = 0) => (v == null ? "" : d ? v.toFixed(d) : Math.round(v));
-  const rows = ["t,dist,alt,power,hr,lap"];
-  samples.forEach((s, i) => rows.push([i + 1, f(s.dist, 1), f(s.alt, 1), f(s.power), f(s.hr), s.lap ? 1 : ""].join(",")));
+  const rows = ["t,dist,alt,power,hr,cad,lap"];
+  samples.forEach((s, i) => rows.push([i + 1, f(s.dist, 1), f(s.alt, 1), f(s.power), f(s.hr), f(s.cad), s.lap ? 1 : ""].join(",")));
   return rows.join("\n") + "\n";
 }
 
@@ -64,7 +66,7 @@ export function samplesFromCsv(text) {
   const n = (v) => (v === "" || v === undefined ? null : Number(v));
   const samples = lines.map((l) => {
     const c = l.split(",");
-    return { dist: n(c[ix("dist")]) ?? 0, alt: n(c[ix("alt")]), power: n(c[ix("power")]), hr: n(c[ix("hr")]), lap: c[ix("lap")] === "1" };
+    return { dist: n(c[ix("dist")]) ?? 0, alt: n(c[ix("alt")]), power: n(c[ix("power")]), hr: n(c[ix("hr")]), cad: ix("cad") >= 0 ? n(c[ix("cad")]) : null, lap: c[ix("lap")] === "1" };
   });
   return { samples, session: null };
 }

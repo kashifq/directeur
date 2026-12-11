@@ -28,6 +28,16 @@ export function savePlans(code, rider, plan) {
   localStorage.setItem(key(code, "current.yaml"), plan);
 }
 
+/** Files whose copy in this browser differs from the repo's (fetches the repo's). */
+export async function localChanges(code) {
+  const out = [];
+  for (const f of FILES) {
+    const mine = localStorage.getItem(key(code, f));
+    if (mine != null && mine !== (await fetchRepo(code, f))) out.push(f);
+  }
+  return out;
+}
+
 export function forgetLocal(code) {
   for (const f of FILES) localStorage.removeItem(key(code, f));
 }

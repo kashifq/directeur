@@ -8,7 +8,7 @@ import { loadRide, isGzip } from "../engine/ride.js";
 import { parseGpx, buildRoute, routeFromSamples, virtualRide, pointAt, gradeAt, indexAt, bandFeasibility, describeFeasibility } from "../engine/route.js";
 import jsyaml from "js-yaml";
 import { createYamlEditor } from "./editor.js";
-import { loadPlans, savePlans, forgetLocal, onOtherTabChange } from "./plans.js";
+import { loadPlans, savePlans, forgetLocal, localChanges, onOtherTabChange } from "./plans.js";
 import { drawScreen, SCREEN_W, SCREEN_H } from "./screen.js";
 import { buildTimeline, setupCanvas } from "./timeline.js";
 import { buildProfile, TERRAIN_COL, TERRAIN_LABEL } from "./profile.js";
@@ -56,8 +56,11 @@ function selectTab(which) {
 }
 
 const code = () => $("planCode").value.trim();
+let published = null; // the repo's text as last loaded, when it was loaded from the repo
 function save() {
   if (loading) return;
+  // Unchanged from what was just loaded from the repo: nothing to keep.
+  if (published && editors.rider.text === published.rider && editors.plan.text === published.plan) { forgetLocal(code()); $("localNote").hidden = true; return; }
   savePlans(code(), editors.rider.text, editors.plan.text);
   $("localNote").hidden = false;
 }
@@ -65,6 +68,7 @@ function save() {
 async function loadPlanCode({ fromRepo = false } = {}) {
   try {
     const { rider, plan, local } = await loadPlans(code(), { fromRepo });
+    published = local ? null : { rider, plan };
     loading = true;
     editors.rider.text = rider;
     editors.plan.text = plan;
@@ -535,16 +539,18 @@ $("modeRoute").addEventListener("click", () => setMode("route"));
 $("modeReplay").addEventListener("click", () => setMode("replay"));
 $("tabRider").addEventListener("click", () => selectTab("rider"));
 $("tabPlan").addEventListener("click", () => selectTab("plan"));
-// A different plan code opens on Enter or when you leave the box.
-let openCode = null;
-const openIfNew = () => { if (code() && code() !== openCode) { openCode = code(); loadPlanCode(); } };
-$("planCode").addEventListener("change", openIfNew);
-$("planCode").addEventListener("keydown", (e) => { if (e.key === "Enter") openIfNew(); });
-$("planReset").addEventListener("click", () => {
-  if (!confirm("Discard your edits in this browser and load the published plan?")) return;
-  forgetLocal(code());
+// Load: the published plan for this code. Edits in this browser that differ from it are discarded, after asking.
+async function loadFromRepo() {
+  const c = code();
+  if (!c) return;
+  let changed;
+  try { changed = await localChanges(c); } catch (e) { msg($("planMsg"), `Could not load "${c}": ${e.message}`, "err"); return; }
+  if (changed.length && !confirm(`Loading "${c}" replaces your unpublished edits to ${changed.join(" and ")} in this browser.\n\nLoad anyway?`)) return;
+  forgetLocal(c);
   loadPlanCode({ fromRepo: true });
-});
+}
+$("planLoad").addEventListener("click", loadFromRepo);
+$("planCode").addEventListener("keydown", (e) => { if (e.key === "Enter") loadFromRepo(); });
 $("dlPlan").addEventListener("click", () => download("current.yaml", editors.plan.text));
 $("dlRider").addEventListener("click", () => download("rider.yaml", editors.rider.text));
 $("play").addEventListener("click", () => (state.playing ? stop() : play()));
@@ -567,7 +573,6 @@ window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(rend
 state.mode = location.hash === "#replay" ? "replay" : "route";
 setMode(state.mode);
 drawScreen(screenCtx, null, null, null);
-openCode = code();
-await loadPlanCode();
+await loadPlanCode(); // on opening the page: your edits in this browser, if any
 $("routeSelect").dispatchEvent(new Event("change"));
 $("rideSelect").dispatchEvent(new Event("change"));

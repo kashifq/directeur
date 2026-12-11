@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../spec/directeur.schema.json
+# Rider file: levels and coach's rules. Every plan is layered on top of this.
+name: Kashif
+rider:
+  ftp_w: 190
+  lt1_w: 140
+  weight_kg: 74
+rules:
+  terrain_ceilings:      # coach's ceilings
+    flat_w: 145
+    climb_w: 160
+    long_climb_w: 155    # after 5 min of climbing
+    pitch_w: 175         # steep pitches, up to 2 min each
+  variability:
+    max_vi: 1.2
+  fueling:
+    carbs_g: 30
+    every_kj: 180        # ~60 g/h at ~100 W average
+  drinking:
+    every_s: 1200

@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Directeur simulator</title>
 <script type="importmap">
-{ "imports": { "@garmin/fitsdk": "https://cdn.jsdelivr.net/npm/@garmin/fitsdk@21.223.0/src/index.js" } }
+{ "imports": {
+  "@garmin/fitsdk": "https://cdn.jsdelivr.net/npm/@garmin/fitsdk@21.223.0/src/index.js",
+  "js-yaml": "https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.mjs"
+} }
 </script>
 <style>
   :root { --ink: #111; --dim: #6b6b6b; --line: #e3e3e3; --bg: #f6f6f4; --accent: #1d6fd1; }
@@ -21,6 +24,13 @@
   label { display: block; color: var(--dim); font-size: 12px; margin: 8px 0 4px; }
   select, input[type=text], textarea, button { font: inherit; }
   select, input[type=text] { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  .tabs { display: flex; gap: 4px; margin: 10px 0 6px; }
+  .tabs button { font-size: 12px; padding: 4px 10px; font-family: ui-monospace, Menlo, monospace; }
+  .tabs button[aria-selected=true] { background: #111; color: #fff; border-color: #111; }
+  .ed .cm-editor { max-height: 340px; }
+  .cm-doc { padding: 6px 8px; max-width: 320px; font: 12px/1.4 system-ui, sans-serif; }
+  pre#compiled { font: 11.5px/1.45 ui-monospace, Menlo, monospace; background: #f6f6f4; padding: 8px; border-radius: 6px; white-space: pre-wrap; margin: 6px 0 0; }
+  details summary { cursor: pointer; color: var(--dim); font-size: 12px; margin-top: 8px; }
   textarea { width: 100%; height: 230px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: 12.5px/1.45 ui-monospace, Menlo, monospace; resize: vertical; }
   button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -68,11 +78,20 @@
       <div class="msg" id="rideMsg"></div>
     </div>
     <div class="panel">
-      <h2>Plan</h2>
+      <h2>Rider + plan</h2>
       <div class="row"><input type="text" id="planCode" value="sqo56v" aria-label="Plan code"><button id="planFetch">Load code</button></div>
-      <label for="planText">DP1 text (edits re-run the simulation)</label>
-      <textarea id="planText" spellcheck="false"></textarea>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabRider" aria-selected="true">rider.yaml</button>
+        <button role="tab" id="tabPlan" aria-selected="false">current.yaml</button>
+      </div>
+      <div id="edRider" class="ed"></div>
+      <div id="edPlan" class="ed" hidden></div>
       <div class="msg" id="planMsg"></div>
+      <p class="hint">Ctrl-Space for suggestions; hover a key for what it does. Edits re-run the simulation.</p>
+      <details>
+        <summary>Compiled for the Edge (DP1)</summary>
+        <pre id="compiled"></pre>
+      </details>
       <label for="autoAck">Fuel acknowledgement</label>
       <select id="autoAck">
         <option value="">Only real LAP presses in the ride</option>
@@ -100,7 +119,7 @@
       </div>
       <div class="legend">
         <span><i style="background:#333"></i>30 s power</span>
-        <span><i style="background:#d62828"></i>surge ceiling / HTFU</span>
+        <span><i style="background:#d62828"></i>ceiling / over ceiling / HTFU</span>
         <span><i style="background:#e08a00"></i>actionable VI (20 min) / fuel prompt</span>
         <span><i style="background:#1f8a4c"></i>ate (LAP)</span>
         <span><i style="background:#1d6fd1"></i>drink</span>

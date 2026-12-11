@@ -4,6 +4,7 @@
 const DEFAULTS = {
   vi: { max: 1.2, win: 1200, spike: 30, warm: 600, cool: 60, coast: 10, desc: -2, gwin: 30, stop: 1.5, slow: 4.2, brake: 0.35, nudge: 8, nudgecool: 120 },
   cap: { avg: 10, cool: 60 },
+  ceil: { grade: 2, longs: 300, pitchg: 8, pitchs: 120, avg: 30, tol: 5, cool: 60, repeat: 180 },
   fuel: { g: 30, ack: "lap", remind: 300 },
   drink: { s: 1200 },
 };
@@ -12,7 +13,7 @@ const MAX_W = 1500;
 
 function ruleCfg(plan, kind) {
   const r = plan.rules[kind];
-  return r ? { ...DEFAULTS[kind], ...r } : null;
+  return r && !r.off ? { ...DEFAULTS[kind], ...r } : null;
 }
 
 /** Mean of the last n entries of an array (fewer if not available). */
@@ -22,6 +23,21 @@ function tailMean(arr, n) {
   let s = 0;
   for (let i = arr.length - k; i < arr.length; i++) s += arr[i];
   return s / k;
+}
+
+/** Grade (%) over the last `win` metres of distance. */
+class GradeTracker {
+  constructor(win) { this.win = win; this.pts = []; }
+  push(d, a) {
+    if (a == null) return;
+    this.pts.push({ d, a });
+    while (this.pts.length > 2 && d - this.pts[1].d >= this.win) this.pts.shift();
+  }
+  grade(d) {
+    const p = this.pts[0], last = this.pts[this.pts.length - 1];
+    const dd = p ? d - p.d : 0;
+    return p && dd > this.win / 3 ? ((last.a - p.a) / dd) * 100 : 0;
+  }
 }
 
 /** Power history with NP/AP running sums (NP: 4th-power mean of the 30 s rolling average). */
@@ -44,6 +60,8 @@ export class Engine {
     this.plan = plan;
     this.vi = ruleCfg(plan, "vi");
     this.cap = ruleCfg(plan, "cap");
+    this.ceil = ruleCfg(plan, "ceil");
+    this.ftp = plan.params.ftp ?? plan.params.cp ?? null;
     this.fuel = ruleCfg(plan, "fuel");
     this.drink = ruleCfg(plan, "drink");
 
@@ -57,7 +75,10 @@ export class Engine {
     this.p = this.all.p;  // shorthand: recent power for 3/10/30 s averages, fuel ETA, caps
     this.hr = [];
     this.kj = 0;
-    this.trk = [];        // recent {d, a} for grade over the last `gwin` metres
+    this.gShort = new GradeTracker((this.vi ?? DEFAULTS.vi).gwin); // HTFU: is this a descent right now?
+    this.gLong = new GradeTracker(100);                             // ceilings: are we on a climb?
+    this.climb = { on: false, start: 0, below: 0, pitch: 0 };
+    this.ceilArmed = true;   // alert on going over; re-armed once back under the ceiling
     this.distH = [];      // last 7 distances, for speed and deceleration
     this.coastRun = 0;    // seconds of continuous coasting where you should be pedalling
     this.htfu = 0;
@@ -104,12 +125,9 @@ export class Engine {
     const speed = n > 2 ? (D[n - 1] - D[n - 3]) / 2 : n > 1 ? D[n - 1] - D[n - 2] : 0;
     const speedBefore = n === 7 ? (D[3] - D[1]) / 2 : speed;
     const decel = (speedBefore - speed) / 3;
-    if (s.alt != null) {
-      this.trk.push({ d: s.dist, a: s.alt });
-      while (this.trk.length > 2 && s.dist - this.trk[1].d >= vc.gwin) this.trk.shift();
-    }
-    const t0 = this.trk[0], dd = t0 ? s.dist - t0.d : 0;
-    const grade = dd > vc.gwin / 3 ? ((s.alt - t0.a) / dd) * 100 : 0;
+    this.gShort.push(s.dist, s.alt);
+    this.gLong.push(s.dist, s.alt);
+    const grade = this.gShort.grade(s.dist);
 
     const moving = speed >= vc.stop;
     const coasting = !missing && p < vc.coast;
@@ -142,6 +160,20 @@ export class Engine {
     };
 
     // --- VI rule ---
+    // --- cap rule ---
+    if (this.cap) {
+      const c = this.cap, pa = tailMean(this.p, c.avg);
+      if (c.w && pa > c.w && this.cooled("capw", t, c.cool)) this.alert(alerts, "capw", "warn", `Over ${c.w} W`, `${Math.round(pa)} W (${c.avg}s)`);
+      if (c.hr && s.hr != null && tailMean(this.hr, c.avg) > c.hr && this.cooled("caphr", t, c.cool))
+        this.alert(alerts, "caphr", "warn", `HR over ${c.hr}`, `${s.hr} bpm`);
+      frame.capW = c.w ?? null;
+      frame.capHR = c.hr ?? null;
+    }
+
+    // --- terrain ceilings (coach's caps by terrain) ---
+    if (this.ceil) this.evalCeil(frame, alerts, grade);
+
+    // --- VI rule (after ceilings: the VI surge ceiling only shows when it's tighter) ---
     if (this.vi) {
       if (!missing) this.evalVI(frame, alerts);
       else frame.viState = "nopower";
@@ -153,16 +185,6 @@ export class Engine {
         this.alert(alerts, "htfu", "warn", "HTFU!", "Coasting on the flat. Pedal.");
       }
       frame.htfu = this.htfu;
-    }
-
-    // --- cap rule ---
-    if (this.cap) {
-      const c = this.cap, pa = tailMean(this.p, c.avg);
-      if (c.w && pa > c.w && this.cooled("capw", t, c.cool)) this.alert(alerts, "capw", "warn", `Over ${c.w} W`, `${Math.round(pa)} W (${c.avg}s)`);
-      if (c.hr && s.hr != null && tailMean(this.hr, c.avg) > c.hr && this.cooled("caphr", t, c.cool))
-        this.alert(alerts, "caphr", "warn", `HR over ${c.hr}`, `${s.hr} bpm`);
-      frame.capW = c.w ?? null;
-      frame.capHR = c.hr ?? null;
     }
 
     // --- fuel rule (lap = "I ate") ---
@@ -186,7 +208,7 @@ export class Engine {
       const b = bands[this.bandIdx];
       if (frame.pos >= b.from && frame.pos < b.to) {
         frame.band = b;
-        const v = b.metric === "hr" ? s.hr : b.metric === "pcp" ? (p10 / (this.plan.params.cp || 1)) * 100 : p10;
+        const v = b.metric === "hr" ? s.hr : b.metric === "pcp" ? (p10 / (this.ftp || 1)) * 100 : p10;
         frame.bandState = v == null ? null : v < b.lo ? "under" : v > b.hi ? "over" : "in";
       }
     }
@@ -255,13 +277,37 @@ export class Engine {
     if (viAt(hi) <= c.max) { frame.viState = "ok"; return; }
     for (let i = 0; i < 25; i++) { const m = (lo + hi) / 2; if (viAt(m) <= c.max) lo = m; else hi = m; }
     // Only a ceiling you could actually hit is worth showing: at or below CP (or the cap rule).
-    const limit = Math.min(this.cap?.w ?? Infinity, this.plan.params.cp ?? Infinity);
+    const limit = Math.min(this.cap?.w ?? Infinity, frame.terrain?.w ?? Infinity, this.ftp ?? Infinity);
     const ceil = Math.floor(lo);
     if (ceil > limit || !Number.isFinite(limit) && ceil > 2.5 * this.act.ap) { frame.viState = "ok"; return; }
     frame.ceiling = ceil;
     frame.viState = frame.p30 > frame.ceiling ? "spike" : "ok";
     if (frame.viState === "spike" && this.cooled("vispike", t, c.cool))
       this.alert(alerts, "vispike", "warn", "Ease off", `Keep 30s under ${frame.ceiling} W`);
+  }
+
+  evalCeil(frame, alerts, shortGrade) {
+    const c = this.ceil, t = this.t, cl = this.climb;
+    const g = this.gLong.grade(frame.dist);
+    // Climb detection with hysteresis: on at >= grade %, off after 15 s below (grade - 1) %.
+    if (!cl.on && g >= c.grade) { cl.on = true; cl.start = t; cl.below = 0; }
+    else if (cl.on) { cl.below = g < c.grade - 1 ? cl.below + 1 : 0; if (cl.below >= 15) cl.on = false; }
+    // Steep pitch allowance: up to `pitchs` seconds per pitch at `pitchg` % or steeper.
+    cl.pitch = cl.on && shortGrade >= c.pitchg ? cl.pitch + 1 : 0;
+    const kind = !cl.on ? "flat" : c.pitch && cl.pitch > 0 && cl.pitch <= c.pitchs ? "pitch" : t - cl.start >= c.longs && c.long ? "long" : "climb";
+    const w = c[kind] ?? c.climb ?? c.flat;
+    if (w == null) return;
+    frame.terrain = { kind, w, grade: g };
+    const pa = tailMean(this.p, c.avg);
+    frame.overCeil = !frame.powerMissing && pa > w;
+    if (!frame.powerMissing && pa <= w) this.ceilArmed = true;
+    const over = frame.overCeil && pa > w + c.tol;
+    // Alert once on going over; while still over, remind every `repeat` s. The screen stays red meanwhile.
+    if (over && (this.ceilArmed ? this.cooled("ceil", t, c.cool) : this.cooled("ceil", t, c.repeat))) {
+      this.ceilArmed = false;
+      const label = { flat: "flat", climb: "climb", long: "long climb", pitch: "steep pitch" }[kind];
+      this.alert(alerts, "ceil", "warn", `Over ${w} W`, `${label} ceiling · ${Math.round(pa)} W (${c.avg}s)`);
+    }
   }
 
   evalFuel(frame, alerts, lap) {
@@ -337,6 +383,7 @@ export function runPlan(plan, samples, opts = {}) {
       seconds: eng.t, kj: eng.kj, rideAP: last?.rideAP ?? 0, rideNP: last?.rideNP ?? null,
       rideVI: last?.rideVI ?? null, tpVI: last?.tpVI ?? null,
       surgeAlerts: alerts.filter((a) => a.kind === "vispike").length, htfu: eng.htfu,
+      ceilAlerts: alerts.filter((a) => a.kind === "ceil").length,
       ...eng.stats(),
     },
   };

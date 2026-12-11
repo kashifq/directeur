@@ -4,7 +4,7 @@ const COL = {
   alt: "#ececec", power: "#333", ceiling: "#d62828", vi: "#e08a00", viLine: "#999",
   fuel: "#e08a00", ate: "#1f8a4c", drink: "#1d6fd1", vi_alert: "#d62828", event: "#7b3fbf", cursor: "#1d6fd1",
 };
-const MARK = { fuel: "fuel", ate: "ate", drink: "drink", htfu: "vi_alert", vispike: "vi_alert", capw: "vi_alert", caphr: "vi_alert", event: "event" };
+const MARK = { fuel: "fuel", ate: "ate", drink: "drink", htfu: "vi_alert", vispike: "vi_alert", ceil: "vi_alert", capw: "vi_alert", caphr: "vi_alert", event: "event" };
 
 export function setupCanvas(canvas, cssW, cssH) {
   const dpr = window.devicePixelRatio || 1;
@@ -69,7 +69,7 @@ export function buildTimeline(canvas, cssW, cssH, samples, result, viMax) {
 
   // Power axis.
   const p30 = columns(n, W, (i) => (frames[i].powerMissing ? null : frames[i].p30));
-  const ceil = columns(n, W, (i) => frames[i].ceiling);
+  const ceil = columns(n, W, (i) => { const f = frames[i]; const a = f.terrain?.w ?? null, b = f.ceiling; return a == null ? b : b == null ? a : Math.min(a, b); });
   const pMax = Math.max(100, ...p30.filter((v) => v != null)) * 1.1;
   const py = (v) => mainTop + mainH - (Math.min(v, pMax) / pMax) * mainH;
   octx.fillStyle = "#999";

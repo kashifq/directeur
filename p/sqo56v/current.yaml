@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../spec/directeur.schema.json
+# Today's plan. Anything not set here comes from rider.yaml.
+name: Endurance + fueling
+anchor: time

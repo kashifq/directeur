@@ -1,4 +1,6 @@
-import { parseDP1 } from "../engine/dp1.js";
+import { parseDP1, mergePlans } from "../engine/dp1.js";
+import { compileYaml, jsonSchema } from "../engine/source.js";
+import { createYamlEditor } from "./editor.js";
 import { runPlan } from "../engine/engine.js";
 import { loadRide } from "../engine/ride.js";
 import { drawScreen, SCREEN_W, SCREEN_H } from "./screen.js";
@@ -30,25 +32,48 @@ async function loadRideBytes(bytes, label) {
   }
 }
 
+// Rider + plan editors (YAML source; compiled to DP1 exactly as the build does).
+const schema = jsonSchema();
+const editors = {};
+for (const [key, el] of [["rider", "edRider"], ["plan", "edPlan"]])
+  editors[key] = createYamlEditor($(el), { doc: "", schema, compile: compileYaml, onChange: () => run() });
+
+function selectTab(which) {
+  $("tabRider").setAttribute("aria-selected", which === "rider");
+  $("tabPlan").setAttribute("aria-selected", which === "plan");
+  $("edRider").hidden = which !== "rider";
+  $("edPlan").hidden = which !== "plan";
+}
+
 async function loadPlanCode(code) {
   try {
-    const res = await fetch(`../p/${encodeURIComponent(code)}/current.txt?t=${Date.now()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    $("planText").value = await res.text();
+    const get = async (f) => {
+      const res = await fetch(`../p/${encodeURIComponent(code)}/${f}?t=${Date.now()}`);
+      if (!res.ok) throw new Error(`${f}: HTTP ${res.status}`);
+      return res.text();
+    };
+    const [rider, plan] = await Promise.all([get("rider.yaml"), get("current.yaml")]);
+    editors.rider.text = rider;
+    editors.plan.text = plan;
     run();
   } catch (e) {
-    msg($("planMsg"), `Could not load plan "${code}": ${e.message}`, "err");
+    msg($("planMsg"), `Could not load "${code}": ${e.message}`, "err");
   }
 }
 
 function run() {
-  const parsed = parseDP1($("planText").value);
-  const lines = [...parsed.errors.map((e) => "✗ " + e), ...parsed.warnings.map((w) => "! " + w)];
-  msg($("planMsg"), parsed.ok ? (lines.length ? lines.join("\n") : `✓ ${parsed.plan.name || "plan"} parsed`) : lines.join("\n"), parsed.ok ? (parsed.warnings.length ? "warn" : "ok") : "err");
-  if (!parsed.ok || !state.samples) return;
-  state.plan = parsed.plan;
+  const r = compileYaml(editors.rider.text), p = compileYaml(editors.plan.text);
+  const errs = [...r.errors.map((e) => `rider.yaml: ${e}`), ...p.errors.map((e) => `current.yaml: ${e}`)];
+  if (errs.length) { msg($("planMsg"), errs.map((e) => "✗ " + e).join("\n"), "err"); return; }
+  const rp = parseDP1(r.text), pp = parseDP1(p.text);
+  const warns = [...rp.warnings, ...pp.warnings, ...rp.errors, ...pp.errors];
+  $("compiled").textContent = `# rider.txt (${r.text.length} bytes)\n${r.text}\n# current.txt (${p.text.length} bytes)\n${p.text}`;
+  const plan = mergePlans(rp.plan, pp.plan);
+  msg($("planMsg"), warns.length ? warns.join("\n") : `✓ ${plan.name}: ${Object.keys(plan.rules).join(", ")}`, warns.length ? "warn" : "ok");
+  if (!state.samples) return;
+  state.plan = plan;
   const ack = $("autoAck").value;
-  state.result = runPlan(parsed.plan, state.samples, { autoAckS: ack === "" ? null : Number(ack) });
+  state.result = runPlan(plan, state.samples, { autoAckS: ack === "" ? null : Number(ack) });
   state.idx = Math.min(state.idx, state.result.frames.length - 1);
   $("scrub").max = state.result.frames.length - 1;
   renderStats();
@@ -65,6 +90,7 @@ function renderStats() {
     ["NP", `${r(s.rideNP)} W`], ["AP", `${r(s.rideAP)} W`],
     ["VI (actionable)", r(s.rideVI, 2)], ["VI (TrainingPeaks)", r(s.tpVI, 2)],
     ["HTFU nudges", s.htfu], ["Surge alerts", s.surgeAlerts],
+    ["Over-ceiling alerts", s.ceilAlerts],
     ["Fuel prompts", s.fuelPrompts], ["Eaten (LAP)", `${s.fuelEaten} · ${s.carbsG} g`],
     ["Carbs / hour", `${r(s.carbsG / (s.seconds / 3600))} g`], ["Avg delay", s.avgFuelDelayS == null ? "–" : `${r(s.avgFuelDelayS / 60, 1)} min`],
     ["Drink prompts", s.drinkPrompts],
@@ -73,7 +99,7 @@ function renderStats() {
   $("stats").innerHTML = rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
 }
 
-const KIND_COLOR = { fuel: "#e08a00", ate: "#1f8a4c", drink: "#1d6fd1", htfu: "#d62828", vispike: "#d62828", capw: "#d62828", caphr: "#d62828", event: "#7b3fbf" };
+const KIND_COLOR = { fuel: "#e08a00", ate: "#1f8a4c", drink: "#1d6fd1", htfu: "#d62828", vispike: "#d62828", ceil: "#d62828", capw: "#d62828", caphr: "#d62828", event: "#7b3fbf" };
 
 function renderAlerts() {
   const tb = $("alerts");
@@ -149,8 +175,8 @@ $("timeline").addEventListener("click", (e) => {
   stop();
   show(state.timeline.toIdx(e.clientX - e.target.getBoundingClientRect().left));
 });
-let deb = null;
-$("planText").addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(run, 400); });
+$("tabRider").addEventListener("click", () => selectTab("rider"));
+$("tabPlan").addEventListener("click", () => selectTab("plan"));
 $("autoAck").addEventListener("change", run);
 $("planFetch").addEventListener("click", () => loadPlanCode($("planCode").value.trim()));
 $("rideSelect").addEventListener("change", async (e) => {

@@ -5,7 +5,7 @@ const ANCHORS = new Set(["course", "dist", "time"]);
 const FLAGS = new Set(["s", "c", "h", "r", "f"]);
 const METRICS = new Set(["w", "hr", "pcp"]);
 const EVENT_TYPES = new Set(["T", "E", "D", "C", "W"]);
-export const KNOWN_RULES = new Set(["vi", "cap", "fuel", "drink"]);
+export const KNOWN_RULES = new Set(["vi", "cap", "fuel", "drink", "ceil"]);
 
 // CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF), over UTF-8 bytes.
 export function crc16(bytes) {
@@ -132,4 +132,27 @@ export function parseDP1(text) {
 export function sealDP1(text) {
   const body = text.replace(/\r\n?/g, "\n").replace(/\n?END[^\n]*\n?\s*$/, "").replace(/\n*$/, "\n");
   return body + "END " + hex4(crc16(new TextEncoder().encode(body))) + "\n";
+}
+
+/**
+ * Layer a plan over the rider file: plan values win, key by key within each rule.
+ * A rule set to off=1 (in either layer, plan last) is removed.
+ */
+export function mergePlans(rider, plan) {
+  const rules = {};
+  for (const k of new Set([...Object.keys(rider.rules), ...Object.keys(plan.rules)])) {
+    const r = { ...(rider.rules[k] || {}), ...(plan.rules[k] || {}) };
+    if (plan.rules[k]?.off) continue;
+    if (!plan.rules[k] && rider.rules[k]?.off) continue;
+    delete r.off;
+    rules[k] = r;
+  }
+  return {
+    name: plan.name || rider.name,
+    anchor: plan.anchor, len: plan.len ?? rider.len,
+    params: { ...rider.params, ...plan.params },
+    rules,
+    bands: [...rider.bands, ...plan.bands],
+    events: [...rider.events, ...plan.events].sort((a, b) => a.at - b.at),
+  };
 }

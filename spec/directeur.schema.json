@@ -1,0 +1,387 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kashifq.github.io/directeur/spec/directeur.schema.json",
+  "title": "Directeur rider file or ride plan",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Shown in the field's header."
+    },
+    "anchor": {
+      "enum": [
+        "time",
+        "distance",
+        "course"
+      ],
+      "description": "What positions are measured against: time (elapsed moving time), distance (elapsed distance) or course (distance along the loaded course)."
+    },
+    "course_length_m": {
+      "type": "number",
+      "description": "Course length in metres (course anchor)."
+    },
+    "rider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ftp_w": {
+          "type": "number",
+          "description": "FTP in watts."
+        },
+        "lt1_w": {
+          "type": "number",
+          "description": "LT1 (first lactate threshold) in watts."
+        },
+        "cp_w": {
+          "type": "number",
+          "description": "Critical power in watts (if different from FTP)."
+        },
+        "w_prime_j": {
+          "type": "number",
+          "description": "W′ in joules."
+        },
+        "max_hr": {
+          "type": "number",
+          "description": "Maximum heart rate."
+        },
+        "weight_kg": {
+          "type": "number",
+          "description": "Rider weight in kg."
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "terrain_ceilings": {
+          "description": "Coach's power ceilings by terrain. Alerts when the average power goes over the ceiling for the terrain you're on.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "flat_w": {
+                  "type": "number",
+                  "description": "Ceiling on flat and rolling terrain (W)."
+                },
+                "climb_w": {
+                  "type": "number",
+                  "description": "Ceiling on climbs (W)."
+                },
+                "long_climb_w": {
+                  "type": "number",
+                  "description": "Ceiling once a climb has lasted long_climb_after_s (W)."
+                },
+                "long_climb_after_s": {
+                  "type": "number",
+                  "description": "When a climb becomes a long climb (s). Default 300."
+                },
+                "pitch_w": {
+                  "type": "number",
+                  "description": "Allowance on steep pitches where gearing forces more power (W)."
+                },
+                "pitch_max_s": {
+                  "type": "number",
+                  "description": "How long the pitch allowance lasts per pitch (s). Default 120."
+                },
+                "pitch_grade_pct": {
+                  "type": "number",
+                  "description": "Grade that counts as a steep pitch (%). Default 8."
+                },
+                "climb_grade_pct": {
+                  "type": "number",
+                  "description": "Grade over 100 m that counts as a climb (%). Default 2."
+                },
+                "average_s": {
+                  "type": "number",
+                  "description": "Power averaging compared with the ceiling (s). Default 30."
+                },
+                "tolerance_w": {
+                  "type": "number",
+                  "description": "Leeway before alerting (W). The screen still turns red at the ceiling. Default 5."
+                },
+                "alert_every_s": {
+                  "type": "number",
+                  "description": "At most one 'over' alert per this many seconds. Default 60."
+                },
+                "remind_every_s": {
+                  "type": "number",
+                  "description": "While you stay over, remind this often (s). Default 180."
+                }
+              }
+            },
+            {
+              "const": "off"
+            },
+            {
+              "const": false
+            },
+            {
+              "const": true
+            }
+          ]
+        },
+        "variability": {
+          "description": "Keeps the actionable VI (descents and stops excluded) under max_vi, and nudges HTFU! when you coast where you should pedal.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_vi": {
+                  "type": "number",
+                  "description": "Target VI. Default 1.2."
+                },
+                "window_s": {
+                  "type": "number",
+                  "description": "Rolling window for the surge ceiling (s). Default 1200."
+                },
+                "surge_s": {
+                  "type": "number",
+                  "description": "Surge length the ceiling is worked out for (s). Default 30."
+                },
+                "warmup_s": {
+                  "type": "number",
+                  "description": "No surge ceiling before this much riding (s). Default 600."
+                },
+                "alert_every_s": {
+                  "type": "number",
+                  "description": "At most one surge alert per this many seconds. Default 60."
+                },
+                "coasting_below_w": {
+                  "type": "number",
+                  "description": "Power below this counts as coasting (W). Default 10."
+                },
+                "downhill_grade_pct": {
+                  "type": "number",
+                  "description": "Grade at or below this is downhill: coasting is fine (%). Default -2."
+                },
+                "grade_over_m": {
+                  "type": "number",
+                  "description": "Distance the downhill grade is measured over (m). Default 30."
+                },
+                "stopped_below_kmh": {
+                  "type": "number",
+                  "description": "Slower than this counts as stopped (km/h). Default 5.4."
+                },
+                "no_htfu_below_kmh": {
+                  "type": "number",
+                  "description": "No HTFU below this speed, e.g. approaching a junction (km/h). Default 15."
+                },
+                "braking_ms2": {
+                  "type": "number",
+                  "description": "No HTFU while slowing faster than this (m/s²). Default 0.35."
+                },
+                "htfu_after_s": {
+                  "type": "number",
+                  "description": "Seconds of coasting before HTFU!. Default 8."
+                },
+                "htfu_every_s": {
+                  "type": "number",
+                  "description": "At most one HTFU! per this many seconds. Default 120."
+                }
+              }
+            },
+            {
+              "const": "off"
+            },
+            {
+              "const": false
+            },
+            {
+              "const": true
+            }
+          ]
+        },
+        "power_cap": {
+          "description": "Hard ceilings regardless of terrain.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "max_w": {
+                  "type": "number",
+                  "description": "Power ceiling (W)."
+                },
+                "max_hr": {
+                  "type": "number",
+                  "description": "Heart-rate ceiling (bpm)."
+                },
+                "average_s": {
+                  "type": "number",
+                  "description": "Averaging (s). Default 10."
+                },
+                "alert_every_s": {
+                  "type": "number",
+                  "description": "At most one alert per this many seconds. Default 60."
+                }
+              }
+            },
+            {
+              "const": "off"
+            },
+            {
+              "const": false
+            },
+            {
+              "const": true
+            }
+          ]
+        },
+        "fueling": {
+          "description": "Carb prompts by work done (every_kj) or time (every_s). Press LAP when you've eaten.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "carbs_g": {
+                  "type": "number",
+                  "description": "Grams per prompt."
+                },
+                "every_kj": {
+                  "type": "number",
+                  "description": "Prompt every this many kJ."
+                },
+                "every_s": {
+                  "type": "number",
+                  "description": "Prompt every this many seconds (instead of kJ)."
+                },
+                "acknowledge": {
+                  "enum": [
+                    "lap",
+                    "none"
+                  ],
+                  "description": "lap: prompt stays until you press LAP. none: prompt and move on."
+                },
+                "remind_every_s": {
+                  "type": "number",
+                  "description": "Repeat an unacknowledged prompt (s). Default 300."
+                }
+              }
+            },
+            {
+              "const": "off"
+            },
+            {
+              "const": false
+            },
+            {
+              "const": true
+            }
+          ]
+        },
+        "drinking": {
+          "description": "Drink prompts on a timer.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "every_s": {
+                  "type": "number",
+                  "description": "Prompt every this many seconds."
+                }
+              }
+            },
+            {
+              "const": "off"
+            },
+            {
+              "const": false
+            },
+            {
+              "const": true
+            }
+          ]
+        }
+      }
+    },
+    "bands": {
+      "type": "array",
+      "description": "Target ranges, one after another. Neighbours with the same range and type are merged when compiled.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "length_m": {
+            "type": "number",
+            "description": "Band length in metres (distance or course anchor)."
+          },
+          "length_s": {
+            "type": "number",
+            "description": "Band length in seconds (time anchor)."
+          },
+          "low": {
+            "type": "number",
+            "description": "Lower bound."
+          },
+          "high": {
+            "type": "number",
+            "description": "Upper bound."
+          },
+          "type": {
+            "enum": [
+              "steady",
+              "climb",
+              "hard",
+              "recover",
+              "free"
+            ]
+          },
+          "metric": {
+            "enum": [
+              "watts",
+              "hr",
+              "pct_ftp"
+            ]
+          }
+        },
+        "required": [
+          "low",
+          "high"
+        ]
+      }
+    },
+    "events": {
+      "type": "array",
+      "description": "One-off alerts at a point in the ride.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "at_s": {
+            "type": "number"
+          },
+          "at_min": {
+            "type": "number"
+          },
+          "at_m": {
+            "type": "number"
+          },
+          "at_km": {
+            "type": "number"
+          },
+          "type": {
+            "enum": [
+              "note",
+              "eat",
+              "drink",
+              "control",
+              "water"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    }
+  }
+}

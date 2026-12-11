@@ -49,7 +49,7 @@ export function drawScreen(ctx, fr, plan, overlay) {
 
   // Power block.
   let y = 26;
-  const spike = fr.viState === "spike" || (fr.capW && fr.p10 > fr.capW) || fr.htfuNow;
+  const spike = fr.viState === "spike" || (fr.capW && fr.p10 > fr.capW) || fr.htfuNow || fr.overCeil;
   const pbg = fr.powerMissing ? "#eee" : spike ? C.redBg : C.bg;
   ctx.fillStyle = pbg;
   ctx.fillRect(0, y, SCREEN_W, 124);
@@ -67,9 +67,13 @@ export function drawScreen(ctx, fr, plan, overlay) {
     if (fr.htfuNow) {
       text(ctx, "HTFU!", rx, y + 62, 30, C.red, "right", "800");
       text(ctx, "pedal", rx, y + 84, 15, C.red, "right", "700");
-    } else if (fr.ceiling != null) {
-      text(ctx, "ceiling", rx, y + 42, 12, C.dim, "right");
-      text(ctx, `≤ ${fr.ceiling}`, rx, y + 70, 28, spike ? C.red : C.ink, "right", "700");
+    } else if (fr.terrain || fr.ceiling != null) {
+      // The lower of the coach's terrain ceiling and the VI surge ceiling.
+      const tw = fr.terrain?.w ?? Infinity, vw = fr.ceiling ?? Infinity;
+      const w = Math.min(tw, vw);
+      const label = vw < tw ? "VI ceiling" : { flat: "flat", climb: "climb", long: "long climb", pitch: "steep pitch" }[fr.terrain.kind];
+      text(ctx, label, rx, y + 42, 12, C.dim, "right");
+      text(ctx, `≤ ${w}`, rx, y + 70, 28, spike ? C.red : C.ink, "right", "700");
     } else if (fr.viState === "over") {
       text(ctx, "ride", rx, y + 52, 18, C.amber, "right", "700");
       text(ctx, "steady", rx, y + 74, 18, C.amber, "right", "700");

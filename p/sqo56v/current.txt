@@ -1,0 +1,7 @@
+DP1 Endurance + fueling (sample)
+@ time
+P cp=285 lt1=200
+R vi max=1.2 win=1200 spike=30
+R fuel g=30 kj=550 ack=lap
+R drink s=1200
+END 0000

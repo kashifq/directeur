@@ -382,14 +382,22 @@
     },
     "carrying": {
       "type": "array",
-      "description": "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { name, carbs_g_per_l, ml, count }. Food: { name, carbs_g, count }.",
+      "description": "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { type: drink, name, carbs_g_per_l, ml, count }. Food: { type: food, name, carbs_g, count }.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "type",
           "name"
         ],
         "properties": {
+          "type": {
+            "enum": [
+              "drink",
+              "food"
+            ],
+            "description": "drink (a carb mix, in bottles) or food (pieces)."
+          },
           "name": {
             "type": "string",
             "description": "Shown in the prompt, e.g. Dates."

@@ -134,16 +134,22 @@ export function compileSource(src) {
     const p = `carrying[${i}].`;
     const name = String(c?.name ?? "").replace(/\s+/g, " ").trim();
     const count = c?.count ?? 1;
-    if (!c || typeof c !== "object") return errors.push(`${p}expected { name, carbs_g } or { name, carbs_g_per_l, ml }`);
-    for (const k of Object.keys(c)) if (!["name", "carbs_g", "carbs_g_per_l", "ml", "count"].includes(k)) unknown(errors, p, k, ["name", "carbs_g", "carbs_g_per_l", "ml", "count"]);
-    if (!name) return errors.push(`${p}name is required`);
-    if (!(Number.isInteger(count) && count > 0)) return errors.push(`${p}count must be a whole number > 0`);
-    if (c.carbs_g_per_l != null || c.ml != null) {
-      if (c.carbs_g != null) return errors.push(`${p}a drink has carbs_g_per_l and ml; food has carbs_g, not both`);
-      if (!(c.carbs_g_per_l > 0) || !(c.ml > 0)) return errors.push(`${p}a drink needs carbs_g_per_l > 0 and ml > 0`);
+    if (!c || typeof c !== "object") return errors.push(`${p.slice(0, -1)}: expected { type: drink, name, carbs_g_per_l, ml } or { type: food, name, carbs_g }`);
+    const KEYS = { drink: ["type", "name", "carbs_g_per_l", "ml", "count"], food: ["type", "name", "carbs_g", "count"] };
+    if (!KEYS[c.type]) return errors.push(`${p.slice(0, -1)}: type must be drink or food`);
+    for (const k of Object.keys(c)) if (!KEYS[c.type].includes(k)) {
+      const other = c.type === "drink" ? "food" : "drink";
+      if (KEYS[other].includes(k)) errors.push(`${p}${k}: that's for ${other}; a ${c.type} has ${KEYS[c.type].filter((x) => !["type", "name", "count"].includes(x)).join(" and ")}`);
+      else unknown(errors, p, k, KEYS[c.type]);
+    }
+    if (!name) return errors.push(`${p.slice(0, -1)}: name is required`);
+    if (!(Number.isInteger(count) && count > 0)) return errors.push(`${p.slice(0, -1)}: count must be a whole number > 0`);
+    if (c.type === "drink") {
+      if (!(c.carbs_g_per_l > 0)) return errors.push(`${p.slice(0, -1)}: a drink needs carbs_g_per_l > 0`);
+      if (!(c.ml > 0)) return errors.push(`${p.slice(0, -1)}: a drink needs ml > 0 (one bottle)`);
       out.push(`F l ${fmt(c.carbs_g_per_l)} ${fmt(c.ml)} ${count} ${name}`);
     } else {
-      if (!(c.carbs_g > 0)) return errors.push(`${p}food needs carbs_g > 0`);
+      if (!(c.carbs_g > 0)) return errors.push(`${p.slice(0, -1)}: food needs carbs_g > 0 (one piece)`);
       out.push(`F s ${fmt(c.carbs_g)} ${count} ${name}`);
     }
   });
@@ -273,7 +279,8 @@ const DOCS = {
   "fueling": "Carb prompts by work done (every_kj) or time (every_s). Press LAP when you've eaten.",
   "fueling.carbs_g": "Grams per prompt.", "fueling.every_kj": "Prompt every this many kJ.", "fueling.every_s": "Prompt every this many seconds (instead of kJ).",
   "fueling.acknowledge": "lap: prompt stays until you press LAP. none: prompt and move on.", "fueling.remind_every_s": "Repeat an unacknowledged prompt (s). Default 300.",
-  carrying: "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { name, carbs_g_per_l, ml, count }. Food: { name, carbs_g, count }.",
+  carrying: "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { type: drink, name, carbs_g_per_l, ml, count }. Food: { type: food, name, carbs_g, count }.",
+  "carrying.type": "drink (a carb mix, in bottles) or food (pieces).",
   "carrying.name": "Shown in the prompt, e.g. Dates.", "carrying.carbs_g": "Carbs in one piece of food, g.",
   "carrying.carbs_g_per_l": "Carbs per litre of a drink mix, g.", "carrying.ml": "Volume of one bottle, ml.", "carrying.count": "How many (pieces or bottles). Default 1.",
   "fueling.gulp_ml": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10.",
@@ -316,8 +323,9 @@ export function jsonSchema() {
       carrying: {
         type: "array", description: DOCS.carrying,
         items: {
-          type: "object", additionalProperties: false, required: ["name"],
+          type: "object", additionalProperties: false, required: ["type", "name"],
           properties: {
+            type: { enum: ["drink", "food"], description: DOCS["carrying.type"] },
             name: { type: "string", description: DOCS["carrying.name"] },
             carbs_g: num("carrying.carbs_g"), carbs_g_per_l: num("carrying.carbs_g_per_l"),
             ml: num("carrying.ml"), count: { type: "integer", minimum: 1, description: DOCS["carrying.count"] },

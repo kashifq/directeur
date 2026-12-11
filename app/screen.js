@@ -186,8 +186,6 @@ export function drawScreen(ctx, fr, plan, overlay) {
     nextLine(letter, col, e.text, inPos(e.in, e.unit === "t"));
   } else if (fr.drink) {
     nextLine("D", C.blue, "Water", fmtMin(fr.drink.inS), fr.drink.inS < 60 ? C.blue : C.ink);
-  } else {
-    text(ctx, b ? "nothing after this band" : "nothing planned", 10, y + 34, 15, C.dim);
   }
   y += 56;
 

@@ -280,8 +280,6 @@ class DirecteurView extends WatchUi.DataField {
             nextLine(dc, y, W, letter, col, e["text"], e["unit"].equals("t") ? fmtMin(e["in"]) : (e["in"] / 1000.0).format("%.1f") + " km", INK);
         } else if (dr != null) {
             nextLine(dc, y, W, "D", BLUE, "Water", fmtMin(dr["inS"]), dr["inS"] < 60 ? BLUE : INK);
-        } else {
-            txt(dc, 10, y + 28, Graphics.FONT_SMALL, b != null ? "nothing after this band" : "nothing planned", DIM, L);
         }
         if (pendingPlan) {
             txt(dc, W - 10, y + 6, Graphics.FONT_XTINY, "new plan after ride", DIM, R);

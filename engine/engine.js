@@ -199,7 +199,7 @@ export class Engine {
       frame.htfuNow = this.coastRun >= c.nudge;
       if (frame.htfuNow && this.cooled("htfu", t, c.nudgecool)) {
         this.htfu++;
-        this.alert(alerts, "htfu", "warn", "HTFU!", `Under ${c.coast} W for ${this.coastRun} s at ${Math.round(speed * 3.6)} km/h. Pedal.`);
+        this.alert(alerts, "htfu", "warn", "HTFU!", `Under ${c.coast} W for ${this.coastRun} s at ${Math.round(speed * 3.6)} km/h`);
       }
       frame.htfu = this.htfu;
     }

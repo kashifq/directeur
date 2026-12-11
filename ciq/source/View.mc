@@ -133,7 +133,8 @@ class DirecteurView extends WatchUi.DataField {
         var name = plan != null ? plan["name"] as String : "Directeur";
         if (name.length() == 0) { name = "Directeur"; }
         txt(dc, 8, 13, Graphics.FONT_XTINY, name.length() > 24 ? name.substring(0, 23) + "." : name, 0xffffff, L);
-        txt(dc, W - 8, 13, Graphics.FONT_XTINY, fmtClock(frame != null ? frame["t"] : 0), 0xffffff, R);
+        var ct = System.getClockTime();
+        txt(dc, W - 8, 13, Graphics.FONT_XTINY, ct.hour + ":" + ct.min.format("%02d"), 0xffffff, R);
 
         if (plan == null || frame == null) {
             var msg = planError != null ? planError : "Ready: " + (plan != null ? plan["name"] : "") + ".\nStarts with the timer.";
@@ -271,26 +272,22 @@ class DirecteurView extends WatchUi.DataField {
             txt(dc, W / 2, y + 14, Graphics.FONT_XTINY, "new plan: applies after this ride", DIM, C);
         }
 
-        // Ride row (when there is room): distance, speed, grade, cadence.
+        // Two rows at the bottom: what is happening now, and the ride so far (always shown).
         if (y + 4 <= H - 120) {
-            var rt = H - 120;
-            var ride = [["km", (f["dist"] / 1000.0).format("%.1f")], ["km/h", (f["speed"] * 3.6).format("%.1f")], ["grade", r0(f["grade"]) + "%"], ["rpm", r0(f["cad"])]];
-            var rw = W / ride.size();
-            hline(dc, rt, W);
-            for (var i = 0; i < ride.size(); i++) {
-                txt(dc, i * rw + rw / 2, rt + 14, Graphics.FONT_XTINY, ride[i][0], DIM, C);
-                txt(dc, i * rw + rw / 2, rt + 40, Graphics.FONT_MEDIUM, ride[i][1], INK, C);
-            }
+            grid(dc, [["km/h", (f["speed"] * 3.6).format("%.1f")], ["grade", r0(f["grade"]) + "%"], ["rpm", r0(f["cad"])], ["HR", r0(f["hr"])]], H - 120, W, Graphics.FONT_MEDIUM);
         }
+        var np = f["rideNP"], ftp = engine.ftp;
+        var tss = ftp != null && np != null ? (f["t"] * np * np) / (ftp * ftp * 36.0) : null;
+        var ridden = (f["t"] / 3600) + ":" + ((f["t"] / 60) % 60).format("%02d");
+        grid(dc, [["ridden", ridden], ["km", (f["dist"] / 1000.0).format("%.1f")], ["NP", r0(np)], ["TSS", r0(tss)], ["kJ", r0(f["kj"])]], H - 60 > y + 4 ? H - 60 : y + 4, W, Graphics.FONT_SMALL);
+    }
 
-        // Bottom: NP, AP, kJ, HR.
-        hline(dc, H - 60, W);
-        var top = H - 60 > y + 4 ? H - 60 : y + 4;
-        var cells = [["NP", r0(f["rideNP"])], ["AP", r0(f["rideAP"])], ["kJ", r0(f["kj"])], ["HR", r0(f["hr"])]];
-        var cw = W / cells.size();
+    function grid(dc as Dc, cells as Array, top as Numeric, W as Numeric, font) as Void {
+        var cw = W / cells.size().toFloat();
+        hline(dc, top, W);
         for (var i = 0; i < cells.size(); i++) {
-            txt(dc, i * cw + cw / 2, top + 14, Graphics.FONT_XTINY, cells[i][0], DIM, C);
-            txt(dc, i * cw + cw / 2, top + 40, Graphics.FONT_MEDIUM, cells[i][1], INK, C);
+            txt(dc, i * cw + cw / 2, top + 14, Graphics.FONT_XTINY, cells[i][0], DIM, Graphics.TEXT_JUSTIFY_CENTER);
+            txt(dc, i * cw + cw / 2, top + 40, font, cells[i][1], INK, Graphics.TEXT_JUSTIFY_CENTER);
         }
     }
 

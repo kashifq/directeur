@@ -177,7 +177,7 @@ export class Engine {
     const tpVI = this.all.vi;     // what TrainingPeaks will show; for the simulator's summary only
 
     const frame = {
-      t, pos: this.position(s), dist: s.dist, power: p, powerMissing: missing, p3, p10, p30, hr: s.hr ?? null,
+      t, clock: s.clock ?? null, pos: this.position(s), dist: s.dist, power: p, powerMissing: missing, p3, p10, p30, hr: s.hr ?? null,
       kj: this.kj, rideAP, rideNP, rideVI, tpVI, winVI: null, ceiling: null, viState: "off",
       grade, speed, cad, gearLimited, coastRun: this.coastRun, htfuNow: false, htfu: this.htfu,
       band: null, bandState: null, fuel: null, drink: null, nextEvent: null, lap: !!s.lap, alerts,

@@ -40,12 +40,15 @@ export function drawScreen(ctx, fr, plan, overlay) {
   ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
   if (!fr) { text(ctx, "No data", SCREEN_W / 2, SCREEN_H / 2, 18, C.dim, "center"); return; }
 
-  // Header: plan name and elapsed timer time.
+  // Header: plan name and time of day (when the ride has a clock: replays do, a virtual ride doesn't).
   ctx.fillStyle = "#222";
   ctx.fillRect(0, 0, SCREEN_W, 26);
   const name = plan?.name || "Directeur";
   text(ctx, name.length > 24 ? name.slice(0, 23) + "…" : name, 8, 18, 13, "#fff", "left", "600");
-  text(ctx, fmtClock(fr.t), SCREEN_W - 8, 18, 13, "#fff", "right", "600");
+  if (fr.clock != null) {
+    const d = new Date(fr.clock);
+    text(ctx, `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`, SCREEN_W - 8, 18, 13, "#fff", "right", "600");
+  }
 
   // Power block.
   let y = 26;
@@ -180,25 +183,22 @@ export function drawScreen(ctx, fr, plan, overlay) {
     hline(ctx, y);
   }
 
-  // Ride row (when there is room): distance, speed, grade, cadence.
-  if (y + 4 <= SCREEN_H - 120) {
-    const ride = [["km", (fr.dist / 1000).toFixed(1)], ["km/h", (fr.speed * 3.6).toFixed(1)], ["grade", `${Math.round(fr.grade)}%`], ["rpm", r0(fr.cad)]];
-    const rt = SCREEN_H - 120, rw = SCREEN_W / ride.length;
-    hline(ctx, rt);
-    ride.forEach(([k, v], i) => {
-      text(ctx, k, i * rw + rw / 2, rt + 18, 12, C.dim, "center");
-      text(ctx, String(v), i * rw + rw / 2, rt + 46, 24, C.ink, "center", "700");
+  // Two rows at the bottom: what is happening now, and the ride so far (always shown).
+  const grid = (cells, top, size) => {
+    const cw = SCREEN_W / cells.length;
+    hline(ctx, top);
+    cells.forEach(([k, v], i) => {
+      text(ctx, k, i * cw + cw / 2, top + 18, 12, C.dim, "center");
+      text(ctx, String(v), i * cw + cw / 2, top + 46, size, C.ink, "center", "700");
     });
+  };
+  if (y + 4 <= SCREEN_H - 120) {
+    grid([["km/h", (fr.speed * 3.6).toFixed(1)], ["grade", `${Math.round(fr.grade)}%`], ["rpm", r0(fr.cad)], ["HR", r0(fr.hr)]], SCREEN_H - 120, 24);
   }
-
-  // Bottom stats grid.
-  hline(ctx, SCREEN_H - 60);
-  const cells = [["NP", r0(fr.rideNP)], ["AP", r0(fr.rideAP)], ["kJ", r0(fr.kj)], ["HR", r0(fr.hr)]];
-  const top = Math.max(y + 4, SCREEN_H - 60), cw = SCREEN_W / cells.length;
-  cells.forEach(([k, v], i) => {
-    text(ctx, k, i * cw + cw / 2, top + 18, 12, C.dim, "center");
-    text(ctx, String(v), i * cw + cw / 2, top + 46, 24, C.ink, "center", "700");
-  });
+  const ftp = plan?.params?.ftp ?? plan?.params?.cp;
+  const tss = ftp && fr.rideNP ? (fr.t * fr.rideNP * fr.rideNP) / (ftp * ftp * 36) : null;
+  const ridden = `${Math.floor(fr.t / 3600)}:${String(Math.floor(fr.t / 60) % 60).padStart(2, "0")}`;
+  grid([["ridden", ridden], ["km", (fr.dist / 1000).toFixed(1)], ["NP", r0(fr.rideNP)], ["TSS", r0(tss)], ["kJ", r0(fr.kj)]], Math.max(y + 4, SCREEN_H - 60), 20);
 
   // Alert popup (on the device this is DataField.showAlert).
   if (overlay) {

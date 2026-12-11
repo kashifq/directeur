@@ -366,7 +366,7 @@ function checkBand() {
   const el = $("bandCheck");
   if (!(b.d1 > b.d0) || !(b.hi >= b.lo)) { el.textContent = ""; return; }
   const f = bandFeasibility(state.route, state.plan, b);
-  el.textContent = (f.verdict === "ok" ? "✓ " : "⚠ ") + describeFeasibility(f, b) + (f.verdict === "ok" ? "" : " Try a shorter stretch: just the climb.");
+  el.textContent = (f.verdict === "ok" ? "✓ " : "⚠ ") + describeFeasibility(f, b);
   el.className = "msg " + (f.verdict === "ok" ? "ok" : f.verdict === "hard" ? "warn" : "err");
 }
 for (const id of ["bandFrom", "bandTo", "bandLow", "bandHigh"]) $(id).addEventListener("input", checkBand);

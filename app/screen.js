@@ -93,15 +93,16 @@ export function drawScreen(ctx, fr, plan, overlay) {
   y += 124;
   hline(ctx, y);
 
-  // VI row: one VI (the actionable one) and the HTFU count.
+  // Ride row: VI (green under the plan's max, amber over), NP, TSS. No VI until the warm-up has passed: before that it is noise.
   const viMax = plan?.rules?.vi?.max ?? 1.2;
-  text(ctx, "VI", 10, y + 22, 12, C.dim);
-  // Ride VI is noise until the warm-up has passed (the first minute can even read below 1): no number until then.
   const vi = fr.viState === "warm" ? null : fr.rideVI;
-  text(ctx, vi == null ? "–" : vi.toFixed(2), 10, y + 50, 30, vi == null ? C.dim : vi > viMax ? C.amber : C.green, "left", "700");
-  text(ctx, fr.viState === "warm" ? `target ≤ ${viMax} · settling` : `target ≤ ${viMax}`, 92, y + 48, 13, C.dim);
-  text(ctx, "HTFU", SCREEN_W - 10, y + 22, 12, C.dim, "right");
-  text(ctx, String(fr.htfu ?? 0), SCREEN_W - 10, y + 50, 30, fr.htfu ? C.red : C.ink, "right", "700");
+  const ftp = plan?.params?.ftp ?? plan?.params?.cp;
+  const tss = ftp && fr.rideNP ? (fr.t * fr.rideNP * fr.rideNP) / (ftp * ftp * 36) : null;
+  const third = SCREEN_W / 3;
+  [["VI", vi == null ? "–" : vi.toFixed(2), vi == null ? C.dim : vi > viMax ? C.amber : C.green], ["NP", r0(fr.rideNP), C.ink], ["TSS", r0(tss), C.ink]].forEach(([k, v, col], i) => {
+    text(ctx, k, i * third + third / 2, y + 18, 13, C.dim, "center");
+    text(ctx, String(v), i * third + third / 2, y + 50, 32, col, "center", "700");
+  });
   y += 60;
   hline(ctx, y);
 
@@ -183,22 +184,20 @@ export function drawScreen(ctx, fr, plan, overlay) {
     hline(ctx, y);
   }
 
-  // Two rows at the bottom: what is happening now, and the ride so far (always shown).
-  const grid = (cells, top, size) => {
+  // Two rows at the bottom, large: what is happening now, and the ride so far (always shown).
+  const grid = (cells, top) => {
     const cw = SCREEN_W / cells.length;
     hline(ctx, top);
     cells.forEach(([k, v], i) => {
-      text(ctx, k, i * cw + cw / 2, top + 18, 12, C.dim, "center");
-      text(ctx, String(v), i * cw + cw / 2, top + 46, size, C.ink, "center", "700");
+      text(ctx, k, i * cw + cw / 2, top + 18, 13, C.dim, "center");
+      text(ctx, String(v), i * cw + cw / 2, top + 56, 34, C.ink, "center", "700");
     });
   };
-  if (y + 4 <= SCREEN_H - 120) {
-    grid([["km/h", (fr.speed * 3.6).toFixed(1)], ["grade", `${Math.round(fr.grade)}%`], ["rpm", r0(fr.cad)], ["HR", r0(fr.hr)]], SCREEN_H - 120, 24);
+  if (y + 4 <= SCREEN_H - 140) {
+    grid([["km/h", (fr.speed * 3.6).toFixed(1)], ["grade %", Math.round(fr.grade)], ["rpm", r0(fr.cad)], ["HR", r0(fr.hr)]], SCREEN_H - 140);
   }
-  const ftp = plan?.params?.ftp ?? plan?.params?.cp;
-  const tss = ftp && fr.rideNP ? (fr.t * fr.rideNP * fr.rideNP) / (ftp * ftp * 36) : null;
   const ridden = `${Math.floor(fr.t / 3600)}:${String(Math.floor(fr.t / 60) % 60).padStart(2, "0")}`;
-  grid([["ridden", ridden], ["km", (fr.dist / 1000).toFixed(1)], ["NP", r0(fr.rideNP)], ["TSS", r0(tss)], ["kJ", r0(fr.kj)]], Math.max(y + 4, SCREEN_H - 60), 20);
+  grid([["ridden", ridden], ["km", (fr.dist / 1000).toFixed(1)], ["kJ", r0(fr.kj)]], Math.max(y + 4, SCREEN_H - 70));
 
   // Alert popup (on the device this is DataField.showAlert).
   if (overlay) {

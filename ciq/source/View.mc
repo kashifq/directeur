@@ -184,15 +184,18 @@ class DirecteurView extends WatchUi.DataField {
         y += 124;
         hline(dc, y, W);
 
-        // VI and HTFU count.
+        // Ride row: VI (green under the plan's max, amber over), NP, TSS. No VI until the warm-up has passed: before that it is noise.
         var viMax = (plan["rules"] as Dictionary)["vi"] != null ? (plan["rules"]["vi"]["max"] != null ? plan["rules"]["vi"]["max"] : 1.2) : 1.2;
-        // Ride VI is noise until the warm-up has passed (the first minute can even read below 1).
         var rv = "warm".equals(f["viState"]) ? null : f["rideVI"];
-        txt(dc, 10, y + 16, Graphics.FONT_XTINY, "VI", DIM, L);
-        txt(dc, 10, y + 42, Graphics.FONT_MEDIUM, rv == null ? "-" : rv.format("%.2f"), rv == null ? DIM : rv > viMax ? AMBER : GREEN, L);
-        txt(dc, 92, y + 42, Graphics.FONT_XTINY, "target " + viMax.format("%.1f") + ("warm".equals(f["viState"]) ? "  settling" : ""), DIM, L);
-        txt(dc, W - 10, y + 16, Graphics.FONT_XTINY, "HTFU", DIM, R);
-        txt(dc, W - 10, y + 42, Graphics.FONT_MEDIUM, f["htfu"].toString(), f["htfu"] > 0 ? RED : INK, R);
+        var np = f["rideNP"], ftp = engine.ftp;
+        var tss = ftp != null && np != null ? (f["t"] * np * np) / (ftp * ftp * 36.0) : null;
+        var vals = [rv == null ? "-" : rv.format("%.2f"), r0(np), r0(tss)];
+        var keys = ["VI", "NP", "TSS"];
+        var third = W / 3.0;
+        for (var i = 0; i < 3; i++) {
+            txt(dc, i * third + third / 2, y + 14, Graphics.FONT_XTINY, keys[i], DIM, C);
+            txt(dc, i * third + third / 2, y + 40, Graphics.FONT_NUMBER_MILD, vals[i], i == 0 ? (rv == null ? DIM : rv > viMax ? AMBER : GREEN) : INK, C);
+        }
         y += 60;
         hline(dc, y, W);
 
@@ -272,22 +275,20 @@ class DirecteurView extends WatchUi.DataField {
             txt(dc, W / 2, y + 14, Graphics.FONT_XTINY, "new plan: applies after this ride", DIM, C);
         }
 
-        // Two rows at the bottom: what is happening now, and the ride so far (always shown).
-        if (y + 4 <= H - 120) {
-            grid(dc, [["km/h", (f["speed"] * 3.6).format("%.1f")], ["grade", r0(f["grade"]) + "%"], ["rpm", r0(f["cad"])], ["HR", r0(f["hr"])]], H - 120, W, Graphics.FONT_MEDIUM);
+        // Two rows at the bottom, large: what is happening now, and the ride so far (always shown).
+        if (y + 4 <= H - 140) {
+            grid(dc, [["km/h", (f["speed"] * 3.6).format("%.1f")], ["grade %", r0(f["grade"])], ["rpm", r0(f["cad"])], ["HR", r0(f["hr"])]], H - 140, W);
         }
-        var np = f["rideNP"], ftp = engine.ftp;
-        var tss = ftp != null && np != null ? (f["t"] * np * np) / (ftp * ftp * 36.0) : null;
         var ridden = (f["t"] / 3600) + ":" + ((f["t"] / 60) % 60).format("%02d");
-        grid(dc, [["ridden", ridden], ["km", (f["dist"] / 1000.0).format("%.1f")], ["NP", r0(np)], ["TSS", r0(tss)], ["kJ", r0(f["kj"])]], H - 60 > y + 4 ? H - 60 : y + 4, W, Graphics.FONT_SMALL);
+        grid(dc, [["ridden", ridden], ["km", (f["dist"] / 1000.0).format("%.1f")], ["kJ", r0(f["kj"])]], H - 70 > y + 4 ? H - 70 : y + 4, W);
     }
 
-    function grid(dc as Dc, cells as Array, top as Numeric, W as Numeric, font) as Void {
+    function grid(dc as Dc, cells as Array, top as Numeric, W as Numeric) as Void {
         var cw = W / cells.size().toFloat();
         hline(dc, top, W);
         for (var i = 0; i < cells.size(); i++) {
             txt(dc, i * cw + cw / 2, top + 14, Graphics.FONT_XTINY, cells[i][0], DIM, Graphics.TEXT_JUSTIFY_CENTER);
-            txt(dc, i * cw + cw / 2, top + 40, font, cells[i][1], INK, Graphics.TEXT_JUSTIFY_CENTER);
+            txt(dc, i * cw + cw / 2, top + 44, Graphics.FONT_NUMBER_MILD, cells[i][1], INK, Graphics.TEXT_JUSTIFY_CENTER);
         }
     }
 

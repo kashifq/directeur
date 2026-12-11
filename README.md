@@ -8,7 +8,7 @@ Your directeur sportif on the bike. It runs a ride plan on a Garmin Edge, with a
 planners (terrain pacer, JS planner, hand-written)  ─▶  DP1 text file on GitHub Pages  ─▶  Connect IQ field
 ```
 
-- [Directeur](https://kashifq.github.io/directeur/app/): one plan, two modes, same Edge screen
+- [Directeur](https://kashifq.github.io/directeur/): one plan, two modes, same Edge screen
   - **Route plan**: load a route (GPX/FIT), see terrain, ceilings and projected prompts; click to place events, drag to place power bands
   - **Replay a ride**: run a ride you've done (FIT) through the plan and see what the field would have shown
 - `p/<code>/rider.yaml`, `current.yaml`: what you edit; `npm run build` compiles them to `rider.txt`, `current.txt` (DP1) for the Edge

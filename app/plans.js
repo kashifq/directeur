@@ -5,7 +5,7 @@ const key = (code, f) => `directeur:${code}:${f}`;
 const FILES = ["rider.yaml", "current.yaml"];
 
 async function fetchRepo(code, f) {
-  const res = await fetch(`../p/${encodeURIComponent(code)}/${f}?t=${Date.now()}`);
+  const res = await fetch(new URL(`../p/${encodeURIComponent(code)}/${f}?t=${Date.now()}`, import.meta.url));
   if (!res.ok) throw new Error(`${f}: HTTP ${res.status}`);
   return res.text();
 }

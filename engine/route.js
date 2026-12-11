@@ -133,9 +133,13 @@ export function bandFeasibility(route, plan, { d0, d1, lo, hi }, opts) {
   let tOk = 0, tDesc = 0, tGear = 0, gMin = Infinity, gMax = -Infinity, needW = 0;
   let breaks = 0, badRun = 0;
   const speeds = [];
+  // Terrain ceilings the band sits above (by length, not counting descents where you'd coast anyway).
+  const ceil = plan.rules?.ceil ?? {}, climbG = ceil.grade ?? 2;
+  const above = { flat: 0, climb: 0 };
   for (let d = d0; d < d1; d += step) {
     const g = gradeAt(route, d), len = Math.min(step, d1 - d);
     gMin = Math.min(gMin, g); gMax = Math.max(gMax, g);
+    if (g > descG) { const k = g >= climbG ? "climb" : "flat"; if (ceil[k] != null && lo > ceil[k]) above[k] += len; }
     let bad = true;
     if (g <= descG) tDesc += len / Math.max(1, speedFor(0, g, mass));
     else {
@@ -153,9 +157,13 @@ export function bandFeasibility(route, plan, { d0, d1, lo, hi }, opts) {
     okShare, descShare: tDesc / total, gearShare: tGear / total, breaks, breaksPerKm: perKm,
     gradeMin: gMin, gradeMax: gMax, minutes: total / 60, needW: Math.round(needW),
     speedLo: Math.round(pct(0.1)), speedHi: Math.round(pct(0.9)),
+    above: ["flat", "climb"].filter((k) => above[k] >= 100).map((k) => ({ kind: k, w: ceil[k], km: above[k] / 1000 })),
     verdict: perKm >= 1 || okShare < 0.6 ? "no" : perKm >= 0.5 || okShare < 0.85 ? "hard" : "ok",
   };
 }
+
+/** Anything in bandFeasibility worth a warning: hard to hold, or above a terrain ceiling. */
+export const feasWarn = (f) => !!f && (f.verdict !== "ok" || f.above.length > 0);
 
 /** Plain-language summary of bandFeasibility. */
 export function describeFeasibility(f, { lo, hi }) {
@@ -166,7 +174,9 @@ export function describeFeasibility(f, { lo, hi }) {
   if (f.descShare >= 0.05) why.push(`${pct(f.descShare)} of the time is downhill (to ${f.gradeMin.toFixed(0)}%), where you'd coast`);
   if (f.gearShare >= 0.05) why.push(`${pct(f.gearShare)} is too steep for ${hi} W in your lowest gear (needs ~${f.needW} W)`);
   if (f.speedHi > 2 * f.speedLo && f.speedLo) why.push(`holding it means ${f.speedLo}–${f.speedHi} km/h`);
-  return [head, why.join("; ") + (why.length ? "." : ""), `Grade ${f.gradeMin.toFixed(1)}% to ${f.gradeMax.toFixed(1)}%.`].filter(Boolean).join(" ");
+  const above = (f.above ?? []).map((a) => `your ${a.kind} ceiling (${a.w} W) for ${a.km.toFixed(1)} km`).join(" and ");
+  const ceilNote = above ? `The band is above ${above}; on the ride the band wins there.` : "";
+  return [head, why.join("; ") + (why.length ? "." : ""), ceilNote, `Grade ${f.gradeMin.toFixed(1)}% to ${f.gradeMax.toFixed(1)}%.`].filter(Boolean).join(" ");
 }
 
 export function virtualRide(route, plan, { bikeKg = 9, maxDescentKmh = 50 } = {}) {

@@ -194,6 +194,9 @@ export class Engine {
       frame.capHR = c.hr ?? null;
     }
 
+    // Inside a band, the band is the instruction: terrain and VI ceilings stand down until it ends.
+    this.inBandNow = this.bandCovering(frame.pos) !== null;
+
     // --- terrain ceilings (coach's caps by terrain) ---
     if (this.ceil) this.evalCeil(frame, alerts, grade);
 
@@ -262,6 +265,7 @@ export class Engine {
     frame.winVI = k4 && sp > 0 ? (s4 / k4) ** 0.25 / (sp / wn) : null;
 
     if (n < c.warm) { frame.viState = "warm"; return; }
+    if (this.inBandNow) { frame.viState = "band"; return; }
 
     // Forward-looking ceiling: the highest steady power for the next `spike` seconds
     // that keeps the window VI (after those seconds) at or below max.
@@ -309,6 +313,15 @@ export class Engine {
     frame.viState = frame.p30 > frame.ceiling && !frame.gearLimited ? "spike" : "ok";
     if (frame.viState === "spike" && this.cooled("vispike", t, c.cool))
       this.alert(alerts, "vispike", "warn", "Ease off", `Keep 30s under ${frame.ceiling} W`);
+  }
+
+  // The band covering pos (not free riding), or null. Doesn't move the band pointer.
+  bandCovering(pos) {
+    const bands = this.plan.bands;
+    let i = this.bandIdx;
+    while (i < bands.length - 1 && pos > bands[i].to) i++;
+    const b = bands[i];
+    return b && pos > b.from && pos <= b.to && b.flag !== "f" ? b : null;
   }
 
   evalBands(frame, alerts, s) {
@@ -369,7 +382,7 @@ export class Engine {
     const kind = !cl.on ? "flat" : c.pitch && cl.pitch > 0 && cl.pitch <= c.pitchs ? "pitch" : t - cl.start >= c.longs && c.long ? "long" : "climb";
     // long and pitch fall back to the climb ceiling; flat and climb stand alone (no ceiling if unset).
     const w = kind === "long" || kind === "pitch" ? c[kind] ?? c.climb : c[kind];
-    if (w == null) return;
+    if (w == null || this.inBandNow) return;
     frame.terrain = { kind, w, grade: g };
     const pa = tailMean(this.p, c.avg);
     frame.overCeil = !frame.powerMissing && pa > w && !frame.gearLimited;

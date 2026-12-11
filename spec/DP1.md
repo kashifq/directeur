@@ -47,6 +47,7 @@ first ride on the device.
 - A band covers the positions `from < pos ≤ to`, so it starts on the first tick past `from`.
 - `flag`: `s`teady, `c`limb, `h`ard, `r`ecover, `f`ree (free = no target). Default `s`.
 - `metric`: `w` (watts, the default), `hr` (bpm) or `pcp` (% of `ftp`, or of `cp` if there's no `ftp`). With neither set, a `pcp` band has no value and never alerts.
+- **Inside a band, the band is the instruction.** Terrain ceilings and the VI surge ceiling stand down (no ceiling shown, no ceiling or "Ease off" alerts) until the band ends. Caps (`cap`) and HTFU still apply.
 - `label`: the rest of the line. `flag` and `metric` must be written out before it. Shown when you reach the band.
 - **What the field does in a band** (the settings are in the `band` rule below):
   - **On entering:** an alert titled with the label (or the flag's name), for example "150–160 W for 2.3 km" (minutes for time bands).

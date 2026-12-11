@@ -45,3 +45,17 @@ test("band feasibility: a steady climb is holdable, a rolling stretch with desce
   assert.equal(r.verdict, "no");
   assert.ok(r.descShare + r.gearShare > 0.3);
 });
+
+test("band feasibility: reports a band above the terrain ceiling (report only)", async () => {
+  const { buildRoute, bandFeasibility, describeFeasibility, feasWarn } = await import("../engine/route.js");
+  const plan = { params: { kg: 74, ring: 30, cog: 34, wheel: 2155, minrpm: 60 }, rules: { ceil: { flat: 145, climb: 160 } } };
+  const flat = buildRoute(Array.from({ length: 601 }, (_, i) => ({ lat: 53 + i * 0.0000899, lon: -6, ele: 10 })));
+  const hi = bandFeasibility(flat, plan, { d0: 500, d1: 5500, lo: 150, hi: 160 });
+  assert.equal(hi.above.length, 1);
+  assert.equal(hi.above[0].kind, "flat");
+  assert.ok(Math.abs(hi.above[0].km - 5) < 0.1);
+  assert.ok(feasWarn(hi));
+  assert.match(describeFeasibility(hi, { lo: 150, hi: 160 }), /above your flat ceiling \(145 W\) for 5\.0 km; on the ride the band wins/);
+  const ok = bandFeasibility(flat, plan, { d0: 500, d1: 5500, lo: 130, hi: 140 });
+  assert.equal(ok.above.length, 0);
+});

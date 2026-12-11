@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseDP1 } from "../engine/dp1.js";
-import { runPlan } from "../engine/engine.js";
+import { runPlan, Engine } from "../engine/engine.js";
 
 const plan = (body) => parseDP1(`DP1 t\n@ time\n${body}\nEND\n`).plan;
 const ride = (n, f) => Array.from({ length: n }, (_, i) => ({ dist: i * 8, power: f(i), hr: 130, lap: false }));
@@ -110,4 +110,16 @@ test("carrying: one carb balance, drink doses in gulps then food, LAP = yes, out
   // LAP with nothing due does nothing
   const quiet = runPlan(plan, samples.slice(0, 60).map((s, i) => ({ ...s, lap: i === 30 })));
   assert.equal(quiet.alerts.filter((a) => a.kind === "ate").length, 0);
+});
+
+test("inside a band, terrain and VI ceilings stand down", () => {
+  const plan = parseDP1(`DP1 x\n@ time\nP ftp=190\nR ceil flat=145\nB 600 0 0 f\nB 600 150 160 s w qwe\nEND\n`).plan;
+  const eng = new Engine(plan);
+  const ceilAt = [];
+  for (let t = 1; t <= 1500; t++) {
+    const f = eng.tick({ dist: t * 8, alt: 10, power: 155, hr: 130, cad: 85 });
+    for (const a of f.alerts) if (a.kind === "ceil") ceilAt.push(t);
+    if (t === 900) { assert.ok(f.terrain == null && f.ceiling == null); assert.equal(f.bandState, "in"); }
+  }
+  assert.ok(ceilAt.length > 0 && ceilAt.every((t) => t <= 600 || t > 1200), `ceiling alerts only outside the band: ${ceilAt}`);
 });

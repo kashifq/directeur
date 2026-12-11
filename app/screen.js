@@ -50,27 +50,37 @@ export function drawScreen(ctx, fr, plan, overlay) {
     text(ctx, `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`, SCREEN_W - 8, 18, 13, "#fff", "right", "600");
   }
 
-  // Power block.
+  // Power block: 3 s power and the one thing to do now. Inside a band the band is the instruction;
+  // otherwise the ceiling. The whole block says which way: red = ease off, blue = go harder, green = in the band.
   let y = 26;
-  const spike = fr.viState === "spike" || (fr.capW && fr.p10 > fr.capW) || fr.htfuNow || fr.overCeil;
-  const pbg = fr.powerMissing ? "#eee" : spike ? C.redBg : C.bg;
-  ctx.fillStyle = pbg;
+  const b = fr.band, st = fr.bandState;
+  const over = !b && (fr.viState === "spike" || (fr.capW && fr.p10 > fr.capW) || fr.overCeil);
+  const tone = fr.powerMissing ? "none" : fr.htfuNow || st === "under" ? "up" : st === "over" || over ? "down" : st === "in" ? "ok" : "none";
+  const ink = { up: C.blue, down: C.red, ok: C.green, none: C.ink }[tone];
+  ctx.fillStyle = fr.powerMissing ? "#eee" : { up: C.blueBg, down: C.redBg, ok: C.greenBg, none: C.bg }[tone];
   ctx.fillRect(0, y, SCREEN_W, 124);
   text(ctx, "3s POWER", 10, y + 20, 12, C.dim);
+  const unitW = (m) => (m === "hr" ? "bpm" : m === "pcp" ? "%FTP" : "W");
+  const inPos = (v, time) => (time ? fmtMin(v) : `${(v / 1000).toFixed(1)} km`);
   if (fr.powerMissing) {
     text(ctx, "––", 10, y + 92, 72, C.dim, "left", "700");
     text(ctx, "no power", SCREEN_W - 10, y + 60, 15, C.dim, "right");
   } else {
     // Big number: 3 s power, to ride by. Ceilings, bands and alerts judge the 30 s average, shown small.
-    text(ctx, String(r0(fr.p3)), 10, y + 92, 76, spike ? C.red : C.ink, "left", "700");
+    text(ctx, String(r0(fr.p3)), 10, y + 92, 76, ink, "left", "700");
     ctx.font = `700 76px system-ui, sans-serif`;
     const w = ctx.measureText(String(r0(fr.p3))).width;
     text(ctx, "W", 14 + w, y + 92, 22, C.dim);
-    text(ctx, `30s ${r0(fr.p30)}`, 10, y + 114, 13, spike ? C.red : C.dim, "left", "600");
-    // Right column: ceiling or VI status.
+    text(ctx, `30s ${r0(fr.p30)}`, 10, y + 114, 13, tone === "none" ? C.dim : ink, "left", "600");
     const rx = SCREEN_W - 10;
+    const verb = (v) => text(ctx, v, rx, y + 98, 18, ink, "right", "800");
     if (fr.htfuNow) {
-      text(ctx, "HTFU!", rx, y + 70, 30, C.red, "right", "800");
+      text(ctx, "HTFU!", rx, y + 70, 30, C.blue, "right", "800");
+    } else if (b) {
+      text(ctx, (b.label || { s: "steady", c: "climb", h: "hard", r: "recover" }[b.flag]).slice(0, 14), rx, y + 20, 12, C.dim, "right");
+      text(ctx, `${b.lo}–${b.hi}`, rx, y + 56, 28, ink, "right", "700");
+      text(ctx, `${unitW(b.metric)} · ${inPos(b.to - fr.pos, plan.anchor === "time")} left`, rx, y + 76, 12, C.dim, "right");
+      if (st === "over" || st === "under") verb(st === "over" ? "ease" : "lift");
     } else if (fr.gearLimited && fr.terrain && fr.p30 > fr.terrain.w) {
       text(ctx, "lowest gear", rx, y + 42, 12, C.dim, "right");
       text(ctx, `≤ ${fr.terrain.w}`, rx, y + 70, 28, C.dim, "right", "700");
@@ -78,35 +88,36 @@ export function drawScreen(ctx, fr, plan, overlay) {
     } else if (fr.terrain || fr.ceiling != null) {
       // The lower of the coach's terrain ceiling and the VI surge ceiling.
       const tw = fr.terrain?.w ?? Infinity, vw = fr.ceiling ?? Infinity;
-      const w = Math.min(tw, vw);
       const label = vw < tw ? "VI ceiling" : { flat: "flat", climb: "climb", long: "long climb", pitch: "steep pitch" }[fr.terrain.kind];
       text(ctx, label, rx, y + 42, 12, C.dim, "right");
-      text(ctx, `≤ ${w}`, rx, y + 70, 28, spike ? C.red : C.ink, "right", "700");
+      text(ctx, `≤ ${Math.min(tw, vw)}`, rx, y + 70, 28, ink, "right", "700");
+      if (over) verb("ease");
     } else if (fr.viState === "over") {
       text(ctx, "ride", rx, y + 52, 18, C.amber, "right", "700");
       text(ctx, "steady", rx, y + 74, 18, C.amber, "right", "700");
     } else if (fr.viState === "warm") {
       text(ctx, "warming up", rx, y + 60, 14, C.dim, "right");
     }
-    if (fr.capW) text(ctx, `cap ${fr.capW}`, rx, y + 112, 13, C.dim, "right");
+    if (fr.capW && !b) text(ctx, `cap ${fr.capW}`, rx, y + 116, 12, C.dim, "right");
   }
   y += 124;
   hline(ctx, y);
 
-  // Ride row: VI (green under the plan's max, amber over), NP, TSS. No VI until the warm-up has passed: before that it is noise.
+  // Ride row: VI (red over the plan's max: ride steadier), NP, TSS. No VI until the warm-up has passed: before that it is noise.
   const viMax = plan?.rules?.vi?.max ?? 1.2;
   const vi = fr.viState === "warm" ? null : fr.rideVI;
   const ftp = plan?.params?.ftp ?? plan?.params?.cp;
   const tss = ftp && fr.rideNP ? (fr.t * fr.rideNP * fr.rideNP) / (ftp * ftp * 36) : null;
   const third = SCREEN_W / 3;
-  [["VI", vi == null ? "–" : vi.toFixed(2), vi == null ? C.dim : vi > viMax ? C.amber : C.green], ["NP", r0(fr.rideNP), C.ink], ["TSS", r0(tss), C.ink]].forEach(([k, v, col], i) => {
+  [["VI", vi == null ? "–" : vi.toFixed(2), vi == null ? C.dim : vi > viMax ? C.red : C.ink], ["NP", r0(fr.rideNP), C.ink], ["TSS", r0(tss), C.ink]].forEach(([k, v, col], i) => {
     text(ctx, k, i * third + third / 2, y + 18, 13, C.dim, "center");
     text(ctx, String(v), i * third + third / 2, y + 50, 32, col, "center", "700");
   });
   y += 60;
   hline(ctx, y);
 
-  // Fuel block.
+  // Fixed layout below here: every row keeps its place for the whole ride; only an alert covers anything.
+  // Fuel (210-294).
   if (fr.fuel?.mode === "carry") {
     // One block for all fueling, drink or food: what's next, or what to take now.
     const f = fr.fuel, d = f.dose;
@@ -128,8 +139,6 @@ export function drawScreen(ctx, fr, plan, overlay) {
       if (f.unit === "kJ") text(ctx, `~${fmtMin(f.eta)}`, SCREEN_W - 10, y + 56, 18, C.dim, "right");
       text(ctx, `${Math.round(f.leftG)} g left`, SCREEN_W - 10, y + 22, 12, C.dim, "right");
     }
-    y += 84;
-    hline(ctx, y);
   } else if (fr.fuel) {
     const f = fr.fuel;
     if (f.due) {
@@ -144,60 +153,44 @@ export function drawScreen(ctx, fr, plan, overlay) {
       if (f.unit === "kJ") text(ctx, `~${fmtMin(f.eta)}`, SCREEN_W - 10, y + 56, 18, C.dim, "right");
       text(ctx, `${f.eaten} eaten`, SCREEN_W - 10, y + 22, 12, C.dim, "right");
     }
-    y += 84;
-    hline(ctx, y);
   }
 
-  // Drink row.
-  if (fr.drink) {
-    const soon = fr.drink.inS < 60;
-    text(ctx, "DRINK", 10, y + 30, 12, C.dim);
-    text(ctx, `in ${fmtMin(fr.drink.inS)}`, 70, y + 31, 20, soon ? C.blue : C.ink, "left", "700");
-    y += 44;
-    hline(ctx, y);
-  }
+  if (!fr.fuel) text(ctx, "FUEL · no fuel plan", 10, y + 22, 12, C.dim);
+  y += 84;
+  hline(ctx, y);
 
-  // Band (current or coming up), then next event.
-  const unitW = (m) => (m === "hr" ? "bpm" : m === "pcp" ? "%FTP" : "W");
-  const inPos = (v, time) => (time ? fmtMin(v) : `${(v / 1000).toFixed(1)} km`);
-  if (fr.band) {
-    const b = fr.band, st = fr.bandState;
-    const col = st === "over" ? C.red : st === "under" ? C.blue : C.green;
-    const left = inPos(b.to - fr.pos, plan.anchor === "time");
-    text(ctx, `${(b.label || { s: "steady", c: "climb", h: "hard", r: "recover" }[b.flag]).toUpperCase().slice(0, 22)} · ${left} left`, 10, y + 22, 12, C.dim);
-    text(ctx, `${b.lo}–${b.hi} ${unitW(b.metric)}`, 10, y + 50, 26, col, "left", "700");
-    if (st === "over" || st === "under") text(ctx, st === "over" ? "ease" : "lift", SCREEN_W - 10, y + 50, 18, col, "right", "700");
-    y += 60;
-    hline(ctx, y);
-  } else if (fr.nextBand && (plan.anchor === "time" ? fr.nextBand.in < 600 : fr.nextBand.in < 3000)) {
-    const b = fr.nextBand;
-    text(ctx, `NEXT BAND · in ${inPos(b.in, plan.anchor === "time")}`, 10, y + 22, 12, C.dim);
-    text(ctx, `${(b.label || "").slice(0, 14)} ${b.lo}–${b.hi} ${unitW(b.metric)}`.trim(), 10, y + 46, 18, C.ink, "left", "700");
-    y += 56;
-    hline(ctx, y);
+  // Next (294-350): the next band, else the next event, else the plain-water timer. The current band is in the top block.
+  const byTime = plan.anchor === "time";
+  // A band starting soon comes first; a far-off band only when there's no event.
+  const bandSoon = fr.nextBand && !b && fr.nextBand.in < (byTime ? 600 : 3000);
+  if (bandSoon || (fr.nextBand && !b && !fr.nextEvent)) {
+    const nb = fr.nextBand;
+    text(ctx, `NEXT BAND · in ${inPos(nb.in, byTime)}`, 10, y + 22, 12, C.dim);
+    text(ctx, `${(nb.label || "").slice(0, 14)} ${nb.lo}–${nb.hi} ${unitW(nb.metric)}`.trim(), 10, y + 46, 18, C.ink, "left", "700");
   } else if (fr.nextEvent) {
     const e = fr.nextEvent;
-    const inTxt = inPos(e.in, e.unit === "t");
-    text(ctx, `NEXT · in ${inTxt}`, 10, y + 22, 12, C.dim);
+    text(ctx, `NEXT · in ${inPos(e.in, e.unit === "t")}`, 10, y + 22, 12, C.dim);
     text(ctx, e.text.length > 26 ? e.text.slice(0, 25) + "…" : e.text, 10, y + 46, 17, C.ink, "left", "600");
-    y += 56;
-    hline(ctx, y);
+  } else if (fr.drink) {
+    text(ctx, "DRINK (water)", 10, y + 22, 12, C.dim);
+    text(ctx, `in ${fmtMin(fr.drink.inS)}`, 10, y + 46, 18, fr.drink.inS < 60 ? C.blue : C.ink, "left", "700");
+  } else {
+    text(ctx, b ? "NEXT · nothing after this band" : "NEXT · nothing planned", 10, y + 22, 12, C.dim);
   }
+  y += 56;
 
-  // Two rows at the bottom, large: what is happening now, and the ride so far (always shown).
+  // Now (350-410) and so far (410-470).
   const grid = (cells, top) => {
     const cw = SCREEN_W / cells.length;
     hline(ctx, top);
     cells.forEach(([k, v], i) => {
-      text(ctx, k, i * cw + cw / 2, top + 18, 13, C.dim, "center");
-      text(ctx, String(v), i * cw + cw / 2, top + 56, 34, C.ink, "center", "700");
+      text(ctx, k, i * cw + cw / 2, top + 16, 12, C.dim, "center");
+      text(ctx, String(v), i * cw + cw / 2, top + 50, 32, C.ink, "center", "700");
     });
   };
-  if (y + 4 <= SCREEN_H - 140) {
-    grid([["km/h", (fr.speed * 3.6).toFixed(1)], ["grade %", Math.round(fr.grade)], ["rpm", r0(fr.cad)], ["HR", r0(fr.hr)]], SCREEN_H - 140);
-  }
+  grid([["km/h", (fr.speed * 3.6).toFixed(1)], ["grade %", Math.round(fr.grade)], ["rpm", r0(fr.cad)], ["HR", r0(fr.hr)]], y);
   const ridden = `${Math.floor(fr.t / 3600)}:${String(Math.floor(fr.t / 60) % 60).padStart(2, "0")}`;
-  grid([["ridden", ridden], ["km", (fr.dist / 1000).toFixed(1)], ["kJ", r0(fr.kj)]], Math.max(y + 4, SCREEN_H - 70));
+  grid([["ridden", ridden], ["km", (fr.dist / 1000).toFixed(1)], ["kJ", r0(fr.kj)]], y + 60);
 
   // Alert popup (on the device this is DataField.showAlert).
   if (overlay) {

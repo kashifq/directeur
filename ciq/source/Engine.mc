@@ -170,6 +170,7 @@ class Engine {
     var fDose = null, fOutAt = null, pools = null;
     var drinkSince = 0, drinkPrompts = 0;
     var alerts as Array = [];
+    var inBandNow = false;
 
     function cfg(kind as String, defs as Dictionary) as Dictionary or Null {
         var r = (plan["rules"] as Dictionary)[kind] as Dictionary?;
@@ -302,6 +303,9 @@ class Engine {
             frame["capW"] = cap["w"];
         }
 
+        // Inside a band, the band is the instruction: terrain and VI ceilings stand down until it ends.
+        inBandNow = bandCovering(frame["pos"]) != null;
+
         if (ceil != null) { evalCeil(frame, grade); }
 
         if (vi != null) {
@@ -361,6 +365,7 @@ class Engine {
         var c = vi;
         var n = act.n;
         if (n < c["warm"]) { frame["viState"] = "warm"; return; }
+        if (inBandNow) { frame["viState"] = "band"; return; }
         var w = actWin;
         var spike = c["spike"].toNumber();
         var keepN = n < w.keep ? n : w.keep;
@@ -417,6 +422,16 @@ class Engine {
         }
         var ap = (ksp + spike * W) / (keepN + spike);
         return ap > 0 ? (Math.pow(s4h / kh, 0.25d) as Double) / ap : 1.0e9d;
+    }
+
+    // The band covering pos (not free riding), or null. Doesn't move the band pointer.
+    function bandCovering(pos) {
+        var bands = plan["bands"] as Array;
+        if (bands.size() == 0) { return null; }
+        var i = bandIdx;
+        while (i < bands.size() - 1 && pos > bands[i]["to"]) { i++; }
+        var b = bands[i];
+        return pos > b["from"] && pos <= b["to"] && !b["flag"].equals("f") ? b : null;
     }
 
     function evalBands(frame as Dictionary, s as Dictionary) as Void {
@@ -501,7 +516,7 @@ class Engine {
         // long and pitch fall back to the climb ceiling; flat and climb stand alone.
         var w = c[kind];
         if (w == null && (kind.equals("long") || kind.equals("pitch"))) { w = c["climb"]; }
-        if (w == null) { return; }
+        if (w == null || inBandNow) { return; }
         frame["terrain"] = { "kind" => kind, "w" => w, "grade" => g };
         var pa = aCeil.mean();
         frame["overCeil"] = !frame["powerMissing"] && pa > w && !frame["gearLimited"];

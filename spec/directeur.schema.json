@@ -64,10 +64,6 @@
         "min_cadence_rpm": {
           "type": "number",
           "description": "The cadence you won't go below. In the lowest gear at or under this (+5), you're gear-limited: no ceiling alerts. Default 60."
-        },
-        "gulp_ml": {
-          "type": "number",
-          "description": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10."
         }
       }
     },
@@ -273,6 +269,10 @@
                 "gulps_per_drink": {
                   "type": "number",
                   "description": "Gulps at each drink prompt. Sets how often you're prompted: the carbs target decides the total. Default 6."
+                },
+                "gulp_ml": {
+                  "type": "number",
+                  "description": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10."
                 },
                 "acknowledge": {
                   "enum": [

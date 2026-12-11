@@ -25,7 +25,7 @@ export const RULES = {
     },
   },
   power_cap: { code: "cap", keys: { max_w: "w", max_hr: "hr", average_s: "avg", alert_every_s: "cool" } },
-  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", gulps_per_drink: "gulps", acknowledge: "ack", remind_every_s: "remind" } },
+  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", gulps_per_drink: "gulps", gulp_ml: "gulp", acknowledge: "ack", remind_every_s: "remind" } },
   drinking: { code: "drink", keys: { every_s: "s" } },
   band_alerts: {
     code: "band",
@@ -40,7 +40,6 @@ export const RULES = {
 const PARAMS = {
   ftp_w: "ftp", lt1_w: "lt1", cp_w: "cp", w_prime_j: "wp", max_hr: "hrmax", weight_kg: "kg",
   lowest_gear_chainring: "ring", lowest_gear_cog: "cog", wheel_circumference_mm: "wheel", min_cadence_rpm: "minrpm",
-  gulp_ml: "gulp",
 };
 const ANCHORS = { time: "time", distance: "dist", course: "course" };
 const BAND_TYPES = { steady: "s", climb: "c", hard: "h", recover: "r", free: "f" };
@@ -272,7 +271,7 @@ const DOCS = {
   carrying: "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { name, carbs_g_per_l, ml, count }. Food: { name, carbs_g, count }.",
   "carrying.name": "Shown in the prompt, e.g. Dates.", "carrying.carbs_g": "Carbs in one piece of food, g.",
   "carrying.carbs_g_per_l": "Carbs per litre of a drink mix, g.", "carrying.ml": "Volume of one bottle, ml.", "carrying.count": "How many (pieces or bottles). Default 1.",
-  "rider.gulp_ml": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10.",
+  "fueling.gulp_ml": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10.",
   "fueling.gulps_per_drink": "Gulps at each drink prompt. Sets how often you're prompted: the carbs target decides the total. Default 6.",
   "drinking": "Drink prompts on a timer.", "drinking.every_s": "Prompt every this many seconds.",
   "band_alerts": "How firmly power bands are enforced. Always on when the plan has bands; set keys to change the defaults.",

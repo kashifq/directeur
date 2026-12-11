@@ -1,6 +1,6 @@
 DP1 Kashif
-P ftp=190 lt1=140 kg=74 ring=30 cog=34 wheel=2155 minrpm=60 gulp=20
+P ftp=190 lt1=140 kg=74 ring=30 cog=34 wheel=2155 minrpm=60
 R ceil flat=145 climb=160 long=155 pitch=175
 R vi max=1.2
-R fuel g=30 kj=180 gulps=6
-END 38df
+R fuel g=30 kj=180 gulps=6 gulp=20
+END 8b09

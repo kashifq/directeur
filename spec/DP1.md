@@ -78,7 +78,6 @@ first ride on the device.
 | `ring`, `cog` | Lowest gear: chainring and cog teeth. With both set, the field can tell when you are gear-limited. |
 | `wheel` | Wheel circumference, mm. Default 2155. |
 | `minrpm` | Minimum cadence you'd ride at, rpm. Default 60. |
-| `gulp` | One gulp, ml. Drink prompts are counted in gulps. Default 20. |
 
 **Gear-limited** means all of these hold on a tick:
 - cadence > 20 rpm and speed > 0.5 m/s;
@@ -141,7 +140,7 @@ The rider file and the plan merge key by key, and the plan wins.
 
 ### `fuel`: carbs
 
-`g=30 kj s gulps=6 ack=lap remind=300`
+`g=30 kj s gulps=6 gulp=20 ack=lap remind=300`
 
 The target is `g` grams per `kj` kJ of work (or, if `kj` isn't set, per `s` ticks). During a power dropout, kJ are estimated from the average of the last 600 samples.
 
@@ -180,7 +179,7 @@ DP1 Saturday endurance 160 km
 P ftp=190 lt1=140 ring=30 cog=34 wheel=2155 minrpm=60
 R ceil flat=145 climb=160 long=155 pitch=175
 R vi max=1.2
-R fuel g=30 kj=180 gulps=6
+R fuel g=30 kj=180 gulps=6 gulp=20
 F l 130 1000 2 Carb mix
 F s 20 4 Dates
 B 72800 0 0 f

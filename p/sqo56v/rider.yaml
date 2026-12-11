@@ -9,7 +9,6 @@ rider:
   lowest_gear_cog: 34
   wheel_circumference_mm: 2155  # 700x32c
   min_cadence_rpm: 60
-  gulp_ml: 20          # estimate (on the low side): refine from how long the 1 L bottle lasts
 rules:
   terrain_ceilings:      # coach's ceilings
     flat_w: 145
@@ -22,4 +21,5 @@ rules:
     carbs_g: 30
     every_kj: 180        # target: 30 g per 180 kJ (~60 g/h at ~100 W average)
     gulps_per_drink: 6   # sets how often you're prompted; the target sets the total
+    gulp_ml: 20          # estimate (on the low side): refine from how long the 1 L bottle lasts
 # Plain water is drunk to thirst: not part of the plan.

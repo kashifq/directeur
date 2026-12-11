@@ -95,7 +95,7 @@ test("a time band [0, 600] covers ticks 1..600; ceilings don't fall back to flat
 
 test("carrying: one carb balance, drink doses in gulps then food, LAP = yes, out of carbs reported", async () => {
   const { parseDP1 } = await import("../engine/dp1.js");
-  const plan = parseDP1("DP1 c\nP gulp=20\nR fuel g=30 kj=180 gulps=6\nF l 130 500 1 Mix\nF s 20 2 Dates\nEND\n").plan;
+  const plan = parseDP1("DP1 c\nR fuel g=30 kj=180 gulps=6 gulp=20\nF l 130 500 1 Mix\nF s 20 2 Dates\nEND\n").plan;
   // 200 W steady: 30 g per 180 kJ = one 15 g dose every ~90 kJ (~7.5 min)
   const samples = Array.from({ length: 4 * 3600 }, (_, i) => ({ dist: i * 7, power: 200, hr: 130, alt: 100 }));
   const r = runPlan(plan, samples, { autoAckS: 30 });

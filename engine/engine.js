@@ -97,7 +97,7 @@ export class Engine {
     this.pending = plan.events.map((e) => ({ ...e, unit: e.unit ?? (plan.anchor === "time" ? "t" : "d") }));
     this.lastAlert = {};  // kind -> t of last alert
 
-    this.gulp = plan.params.gulp ?? 20; // ml per gulp: drink prompts are counted in gulps
+    this.gulp = this.fuel?.gulp ?? 20; // ml per gulp: drink prompts are counted in gulps
     this.fuelState = {
       sinceJ: 0, sinceS: 0, totJ: 0, due: false, dueAt: null, lastRemind: null, prompts: 0, eaten: 0, logged: 0, delays: [],
       dose: null, outAt: null,
@@ -387,7 +387,7 @@ export class Engine {
    *  - chunks (no supplies): "Eat g g" every `kj` kJ (or `s` ticks).
    *  - carrying (the plan lists supplies): one carb balance, target = g per kJ (or per tick) of work so far,
    *    minus what you've logged. The next dose comes from whatever you have the most carbs left in:
-   *    a drink of `gulps` gulps (param gulp, ml each), or one piece of food.
+   *    a drink of `gulps` gulps (`gulp` ml each), or one piece of food.
    *    It is prompted once you're 80% of that dose behind.
    * Either way LAP means "yes": it logs the prompt that is due. LAP with nothing due does nothing.
    */

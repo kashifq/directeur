@@ -251,7 +251,7 @@ export class Engine {
       if (byKj) {
         toGo = c.kj - f.sinceJ / 1000;
         const pw = tailMean(this.p, 600);
-        eta = pw > 5 ? (toGo * 1000) / pw : null;
+        eta = this.p.length >= 120 && pw > 5 ? (toGo * 1000) / pw : null; // need 2 min of data for a sane ETA
       } else {
         toGo = c.s - f.sinceS; eta = toGo;
       }

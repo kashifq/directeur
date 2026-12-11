@@ -80,9 +80,9 @@ function renderAlerts() {
   for (const a of state.result.alerts) {
     const tr = document.createElement("tr");
     tr.dataset.t = a.t;
-    tr.innerHTML = `<td class="t">${fmtClock(a.t)}</td><td class="k"><span class="dot" style="background:${KIND_COLOR[a.kind] || "#999"}"></span></td><td><b></b> <span></span></td>`;
-    tr.querySelector("b").textContent = a.title;
-    tr.querySelector("span:last-child").textContent = a.text;
+    tr.innerHTML = `<td class="t">${fmtClock(a.t)}</td><td class="k"><span class="dot" style="background:${KIND_COLOR[a.kind] || "#999"}"></span></td><td><b class="title"></b> <span class="text"></span></td>`;
+    tr.querySelector(".title").textContent = a.title;
+    tr.querySelector(".text").textContent = a.text;
     tr.addEventListener("click", () => { stop(); show(a.t - 1); });
     tb.appendChild(tr);
   }

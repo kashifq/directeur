@@ -127,17 +127,27 @@ export function drawScreen(ctx, fr, plan, overlay) {
     hline(ctx, y);
   }
 
-  // Band or next event.
+  // Band (current or coming up), then next event.
+  const unitW = (m) => (m === "hr" ? "bpm" : m === "pcp" ? "%FTP" : "W");
+  const inPos = (v, time) => (time ? fmtMin(v) : `${(v / 1000).toFixed(1)} km`);
   if (fr.band) {
     const b = fr.band, st = fr.bandState;
     const col = st === "over" ? C.red : st === "under" ? C.blue : C.green;
-    text(ctx, `BAND (${{ s: "steady", c: "climb", h: "hard", r: "recover", f: "free" }[b.flag]})`, 10, y + 22, 12, C.dim);
-    text(ctx, `${b.lo}–${b.hi} ${b.metric === "hr" ? "bpm" : b.metric === "pcp" ? "%CP" : "W"}`, 10, y + 48, 22, col, "left", "700");
+    const left = inPos(b.to - fr.pos, plan.anchor === "time");
+    text(ctx, `${(b.label || { s: "steady", c: "climb", h: "hard", r: "recover" }[b.flag]).toUpperCase().slice(0, 22)} · ${left} left`, 10, y + 22, 12, C.dim);
+    text(ctx, `${b.lo}–${b.hi} ${unitW(b.metric)}`, 10, y + 50, 26, col, "left", "700");
+    if (st === "over" || st === "under") text(ctx, st === "over" ? "ease" : "lift", SCREEN_W - 10, y + 50, 18, col, "right", "700");
+    y += 60;
+    hline(ctx, y);
+  } else if (fr.nextBand && (plan.anchor === "time" ? fr.nextBand.in < 600 : fr.nextBand.in < 3000)) {
+    const b = fr.nextBand;
+    text(ctx, `NEXT BAND · in ${inPos(b.in, plan.anchor === "time")}`, 10, y + 22, 12, C.dim);
+    text(ctx, `${(b.label || "").slice(0, 14)} ${b.lo}–${b.hi} ${unitW(b.metric)}`.trim(), 10, y + 46, 18, C.ink, "left", "700");
     y += 56;
     hline(ctx, y);
   } else if (fr.nextEvent) {
     const e = fr.nextEvent;
-    const inTxt = plan.anchor === "time" ? fmtMin(e.in) : `${(e.in / 1000).toFixed(1)} km`;
+    const inTxt = inPos(e.in, e.unit === "t");
     text(ctx, `NEXT · in ${inTxt}`, 10, y + 22, 12, C.dim);
     text(ctx, e.text.length > 26 ? e.text.slice(0, 25) + "…" : e.text, 10, y + 46, 17, C.ink, "left", "600");
     y += 56;

@@ -115,35 +115,72 @@ export function compileSource(src) {
   }
 
   const byTime = (src.anchor ?? "time") === "time";
-  // Bands, run-length merged: neighbours with the same range and type become one.
-  let prev = null;
-  const bands = [];
-  (src.bands ?? []).forEach((b, i) => {
+  // Bands come in two styles (not mixed in one plan):
+  //  sequential: length_m / length_s, one after another from the start (terrain pacer's 100 m grid)
+  //  placed:     from_km/to_km (or _m, or from_min/to_min for time plans) on parts of the ride, gaps left free
+  // Either way they compile to contiguous B records; gaps become free bands ("B <len> 0 0 f").
+  const srcBands = src.bands ?? [];
+  const placed = srcBands.some((b) => ["from_km", "from_m", "from_min", "to_km", "to_m", "to_min"].some((k) => b[k] != null));
+  const items = [];
+  srcBands.forEach((b, i) => {
     const p = `bands[${i}].`;
-    if (byTime && b.length_m != null) return errors.push(`${p}length_m needs anchor: course or distance (use length_s)`);
-    if (!byTime && b.length_s != null) return errors.push(`${p}length_s needs anchor: time (use length_m)`);
-    const len = b.length_m ?? b.length_s;
     const type = BAND_TYPES[b.type ?? "steady"], metric = BAND_METRICS[b.metric ?? "watts"];
     const lo = b.low ?? b.low_w, hi = b.high ?? b.high_w;
-    if (!(len > 0)) return errors.push(`${p}length_m (or length_s) must be > 0`);
     if (!isNum(lo) || !isNum(hi) || lo > hi) return errors.push(`${p}low/high must be numbers with low <= high`);
-    if (!type) return errors.push(`${p}type must be one of ${Object.keys(BAND_TYPES).join(", ")}`);
+    if (!type || type === "f") return errors.push(`${p}type must be one of ${Object.keys(BAND_TYPES).filter((t) => t !== "free").join(", ")}`);
     if (!metric) return errors.push(`${p}metric must be one of ${Object.keys(BAND_METRICS).join(", ")}`);
-    if (prev && prev.lo === lo && prev.hi === hi && prev.type === type && prev.metric === metric) prev.len += len;
-    else bands.push((prev = { len, lo, hi, type, metric }));
+    const label = b.label ? String(b.label).replace(/\s+/g, " ").trim() : "";
+    if (placed) {
+      const dist = b.from_km != null || b.to_km != null || b.from_m != null || b.to_m != null;
+      if (dist && byTime) return errors.push(`${p}from_km/to_km need anchor: course or distance`);
+      if (!dist && !byTime) return errors.push(`${p}from_min/to_min need anchor: time`);
+      const from = b.from_km != null ? b.from_km * 1000 : b.from_m ?? (b.from_min != null ? b.from_min * 60 : undefined);
+      const to = b.to_km != null ? b.to_km * 1000 : b.to_m ?? (b.to_min != null ? b.to_min * 60 : undefined);
+      if (!isNum(from) || !isNum(to) || from < 0 || to <= from) return errors.push(`${p}needs from and to, with to > from`);
+      items.push({ from, to, lo, hi, type, metric, label, p });
+    } else {
+      if (byTime && b.length_m != null) return errors.push(`${p}length_m needs anchor: course or distance (use length_s)`);
+      if (!byTime && b.length_s != null) return errors.push(`${p}length_s needs anchor: time (use length_m)`);
+      const len = b.length_m ?? b.length_s;
+      if (!(len > 0)) return errors.push(`${p}length_m (or length_s) must be > 0`);
+      items.push({ len, lo, hi, type, metric, label, p });
+    }
   });
-  for (const b of bands) out.push(`B ${fmt(b.len)} ${fmt(b.lo)} ${fmt(b.hi)}${b.type !== "s" || b.metric !== "w" ? " " + b.type : ""}${b.metric !== "w" ? " " + b.metric : ""}`);
+  let seq = items;
+  if (placed) {
+    seq = [];
+    let at = 0;
+    for (const b of [...items].sort((a, c) => a.from - c.from)) {
+      if (b.from < at - 1e-6) { errors.push(`${b.p}overlaps the band before it`); continue; }
+      if (b.from > at) seq.push({ len: b.from - at, lo: 0, hi: 0, type: "f", metric: "w", label: "" });
+      seq.push({ ...b, len: b.to - b.from });
+      at = b.to;
+    }
+  }
+  // Run-length merge: neighbours with the same range, type and label become one.
+  const bands = [];
+  for (const b of seq) {
+    const prev = bands[bands.length - 1];
+    if (prev && prev.lo === b.lo && prev.hi === b.hi && prev.type === b.type && prev.metric === b.metric && prev.label === b.label) prev.len += b.len;
+    else bands.push({ ...b });
+  }
+  for (const b of bands) {
+    const tail = b.label ? ` ${b.type} ${b.metric} ${b.label}` : b.metric !== "w" ? ` ${b.type} ${b.metric}` : b.type !== "s" ? ` ${b.type}` : "";
+    out.push(`B ${fmt(b.len)} ${fmt(b.lo)} ${fmt(b.hi)}${tail}`);
+  }
 
+  // Events carry their own position: d = metres along the course, t = seconds of moving time.
   (src.events ?? []).forEach((e, i) => {
     const p = `events[${i}].`;
-    if (byTime && (e.at_m != null || e.at_km != null)) return errors.push(`${p}at_km/at_m need anchor: course or distance (this plan is by time; use at_min or at_s)`);
-    if (!byTime && (e.at_s != null || e.at_min != null)) return errors.push(`${p}at_min/at_s need anchor: time (this plan is by distance; use at_km or at_m)`);
-    const at = e.at_s ?? e.at_m ?? (e.at_km != null ? e.at_km * 1000 : e.at_min != null ? e.at_min * 60 : undefined);
+    const dist = e.at_km != null ? e.at_km * 1000 : e.at_m;
+    const time = e.at_min != null ? e.at_min * 60 : e.at_s;
     const type = EVENT_TYPES[e.type ?? "note"];
-    if (!isNum(at) || at < 0) return errors.push(`${p}needs at_s, at_min, at_m or at_km`);
+    if (dist != null && time != null) return errors.push(`${p}give a distance (at_km/at_m) or a time (at_min/at_s), not both`);
+    const at = dist ?? time;
+    if (!isNum(at) || at < 0) return errors.push(`${p}needs at_km, at_m, at_min or at_s`);
     if (!type) return errors.push(`${p}type must be one of ${Object.keys(EVENT_TYPES).join(", ")}`);
     if (!e.text) return errors.push(`${p}text is required`);
-    out.push(`E ${fmt(at)} ${type} ${String(e.text).replace(/\s+/g, " ").trim()}`);
+    out.push(`E ${dist != null ? "d" : "t"}${fmt(Math.round(at))} ${type} ${String(e.text).replace(/\s+/g, " ").trim()}`);
   });
 
   if (errors.length) return { text: null, errors };
@@ -161,7 +198,7 @@ export function compileYaml(text) {
 
 const DOCS = {
   name: "Shown in the field's header.",
-  anchor: "What positions are measured against: time (elapsed moving time), distance (elapsed distance) or course (distance along the loaded course).",
+  anchor: "What bands are positioned against: time (moving time), distance (elapsed distance) or course (distance along the loaded course). Events carry their own position (at_km or at_min).",
   course_length_m: "Course length in metres (course anchor).",
   "rider.ftp_w": "FTP in watts.", "rider.lt1_w": "LT1 (first lactate threshold) in watts.", "rider.cp_w": "Critical power in watts (if different from FTP).",
   "rider.w_prime_j": "W′ in joules.", "rider.max_hr": "Maximum heart rate.", "rider.weight_kg": "Rider weight in kg.",
@@ -231,10 +268,17 @@ export function jsonSchema() {
         items: {
           type: "object", additionalProperties: false,
           properties: {
-            length_m: { type: "number", description: "Band length in metres (distance or course anchor)." },
-            length_s: { type: "number", description: "Band length in seconds (time anchor)." },
-            low: { type: "number", description: "Lower bound." }, high: { type: "number", description: "Upper bound." },
-            type: { enum: Object.keys(BAND_TYPES) }, metric: { enum: Object.keys(BAND_METRICS) },
+            from_km: { type: "number", description: "Start of the band, km along the course (course or distance anchor)." },
+            to_km: { type: "number", description: "End of the band, km along the course." },
+            from_m: { type: "number" }, to_m: { type: "number" },
+            from_min: { type: "number", description: "Start, minutes of moving time (time anchor)." },
+            to_min: { type: "number", description: "End, minutes of moving time (time anchor)." },
+            length_m: { type: "number", description: "Sequential bands: length in metres, one after another from the start (course or distance anchor)." },
+            length_s: { type: "number", description: "Sequential bands: length in seconds (time anchor)." },
+            label: { type: "string", description: "Name shown on the Edge when you reach the band, e.g. a climb's name." },
+            low: { type: "number", description: "Lower bound (W, bpm or % FTP)." }, high: { type: "number", description: "Upper bound." },
+            type: { enum: Object.keys(BAND_TYPES).filter((t) => t !== "free"), description: "steady, climb, hard or recover." },
+            metric: { enum: Object.keys(BAND_METRICS), description: "watts (default), hr or pct_ftp." },
           },
           required: ["low", "high"],
         },
@@ -244,7 +288,10 @@ export function jsonSchema() {
         items: {
           type: "object", additionalProperties: false,
           properties: {
-            at_s: { type: "number" }, at_min: { type: "number" }, at_m: { type: "number" }, at_km: { type: "number" },
+            at_km: { type: "number", description: "A place: km along the course (elapsed distance if no course is loaded)." },
+            at_m: { type: "number", description: "A place: metres along the course." },
+            at_min: { type: "number", description: "A time: minutes of moving time." },
+            at_s: { type: "number", description: "A time: seconds of moving time." },
             type: { enum: Object.keys(EVENT_TYPES) }, text: { type: "string" },
           },
           required: ["text"],

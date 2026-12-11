@@ -86,17 +86,23 @@ export function parseDP1(text) {
         if (!(span > 0) || Number.isNaN(lo) || Number.isNaN(hi) || lo > hi) { errors.push(`${where}: band needs <span>0> <lo> <hi> with lo<=hi`); break; }
         if (!FLAGS.has(flag)) { errors.push(`${where}: unknown band flag "${flag}"`); break; }
         if (!METRICS.has(metric)) { errors.push(`${where}: unknown band metric "${metric}"`); break; }
-        plan.bands.push({ from: cursor, to: cursor + span, lo, hi, flag, metric });
+        // Optional label after the metric: "B 2300 150 160 c w Sally Gap".
+        const label = tok.length > 6 ? raw.trim().replace(/^B(\s+\S+){5}\s*/, "") : "";
+        plan.bands.push({ from: cursor, to: cursor + span, lo, hi, flag, metric, label });
         cursor += span;
         break;
       }
       case "E": {
-        const at = num(tok[1]), type = tok[2];
-        if (Number.isNaN(at) || at < 0) { errors.push(`${where}: event needs a position >= 0`); break; }
+        // Position: "d38000" (metres along the course) or "t6300" (seconds of moving time).
+        // A bare number follows the plan's anchor (DP1 before per-event units).
+        const pm = /^([dt]?)(\d+(?:\.\d+)?)$/.exec(tok[1] ?? "");
+        const type = tok[2];
+        if (!pm) { errors.push(`${where}: event needs a position like d38000 or t6300`); break; }
+        const at = Number(pm[2]), unit = pm[1] || null;
         if (!EVENT_TYPES.has(type)) { errors.push(`${where}: unknown event type "${type}"`); break; }
         // Text keeps its original spacing (and may contain '#').
         const text = raw.trim().replace(/^E\s+\S+\s+\S+\s*/, "");
-        plan.events.push({ at, type, text });
+        plan.events.push({ at, unit, type, text });
         break;
       }
       case "R": {
@@ -122,6 +128,7 @@ export function parseDP1(text) {
     }
   }
 
+  for (const e of plan.events) if (!e.unit) e.unit = plan.anchor === "time" ? "t" : "d";
   if (!header) errors.push("empty plan");
   else if (!ended) errors.push("missing END line (plan truncated?)");
   plan.events.sort((a, b) => a.at - b.at);

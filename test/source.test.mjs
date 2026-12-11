@@ -31,10 +31,45 @@ test("typos are errors with a suggestion", () => {
   assert.match(errors.join("\n"), /terain_ceilings: unknown \(did you mean terrain_ceilings\?\)/);
 });
 
-test("event and band units must match the anchor", () => {
-  assert.match(compileYaml("events:\n  - { at_km: 5, text: x }\n").errors[0], /need anchor: course/);
-  assert.match(compileYaml("anchor: course\nevents:\n  - { at_min: 5, text: x }\n").errors[0], /need anchor: time/);
-  assert.deepEqual(compileYaml("anchor: course\nevents:\n  - { at_km: 5, type: water, text: Shop }\n").errors, []);
+test("events carry their own position: places by km, times by minute, in any plan", () => {
+  const { text, errors } = compileYaml("anchor: time\nevents:\n  - { at_km: 38.2, type: water, text: Café }\n  - { at_min: 180, type: eat, text: Caffeine gel }\n");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(text.split("\n").filter((l) => /^E /.test(l)), ["E d38200 W Café", "E t10800 E Caffeine gel"]);
+  assert.match(compileYaml("events:\n  - { at_km: 1, at_min: 2, text: x }\n").errors[0], /not both/);
+});
+
+test("placed bands: gaps become free bands, labels kept, overlaps rejected", () => {
+  const { text, errors } = compileYaml(`anchor: course
+bands:
+  - { from_km: 10, to_km: 12.3, low: 150, high: 160, type: climb, label: Sally Gap }
+  - { from_km: 2, to_km: 3, low: 130, high: 140 }
+`);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(text.split("\n").filter((l) => l.startsWith("B")), ["B 2000 0 0 f", "B 1000 130 140", "B 7000 0 0 f", "B 2300 150 160 c w Sally Gap"]);
+  const plan = parseDP1(text).plan;
+  assert.equal(plan.bands[3].label, "Sally Gap");
+  assert.equal(plan.bands[3].from, 10000);
+  assert.match(compileYaml("anchor: course\nbands:\n  - { from_km: 1, to_km: 3, low: 1, high: 2 }\n  - { from_km: 2, to_km: 4, low: 1, high: 2 }\n").errors[0], /overlaps/);
+  assert.match(compileYaml("anchor: time\nbands:\n  - { from_km: 1, to_km: 3, low: 1, high: 2 }\n").errors[0], /need anchor: course/);
+});
+
+test("engine: distance events fire by distance even in a time plan; bands announce and alert", () => {
+  const plan = parseDP1(compileYaml(`anchor: course
+bands:
+  - { from_km: 1, to_km: 3, low: 150, high: 160, type: climb, label: Test climb }
+events:
+  - { at_km: 2, type: water, text: Tap }
+`).text).plan;
+  // 5 m/s, 140 W for 4 km, but 200 W between km 2 and 3 (above the band)
+  const samples = Array.from({ length: 800 }, (_, i) => ({ dist: i * 5, power: i * 5 >= 2000 && i * 5 < 3000 ? 200 : 140, hr: 130, alt: 100 }));
+  const r = runPlan(plan, samples);
+  const at = (k) => r.alerts.filter((a) => a.kind === k);
+  assert.equal(at("band")[0].title, "Test climb");
+  assert.equal(at("band")[0].t, 201); // km 1 at 5 m/s
+  assert.ok(at("bandlo").length >= 1, "140 W is below 150");
+  assert.ok(at("bandhi").some((a) => a.t > 400 && a.t < 600), "200 W is above 160");
+  assert.equal(at("event")[0].t, 401);
+  assert.equal(r.frames[100].nextBand.label, "Test climb");
 });
 
 test("identical neighbouring bands are run-length merged", () => {

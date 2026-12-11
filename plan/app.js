@@ -94,9 +94,9 @@ function run() {
   renderOverlays();
 }
 
-/** Distance at a plan position (seconds for time plans, metres otherwise). */
-function distOf(at) {
-  if (state.plan.anchor !== "time") return at;
+/** Distance for a position: metres as-is, or seconds of moving time via the virtual ride. */
+function distOf(at, time) {
+  if (!time) return at;
   const s = state.samples[Math.min(state.samples.length - 1, Math.max(0, Math.round(at) - 1))];
   return s ? s.dist : 0;
 }
@@ -163,14 +163,22 @@ function renderOverlays() {
   L.circleMarker([r.lat[0], r.lon[0]], { radius: 6, color: "#1f8a4c", fillOpacity: 1 }).bindTooltip("Start").addTo(state.layers);
   L.circleMarker([r.lat.at(-1), r.lon.at(-1)], { radius: 6, color: "#111", fillOpacity: 1 }).bindTooltip("Finish").addTo(state.layers);
   // Plan events as labelled pins.
-  const events = state.plan.events.map((e) => ({ d: distOf(e.at), type: EVENT_TYPE[e.type], text: e.text }));
+  const events = state.plan.events.map((e) => ({ d: distOf(e.at, e.unit === "t"), type: EVENT_TYPE[e.type], text: e.text, time: e.unit === "t" }));
+  const bands = state.plan.bands.filter((b) => b.flag !== "f").map((b) => ({
+    d0: distOf(b.from, state.plan.anchor === "time"), d1: distOf(b.to, state.plan.anchor === "time"), lo: b.lo, hi: b.hi, label: b.label,
+  }));
+  for (const b of bands) {
+    const i0 = indexAt(r, b.d0), i1 = indexAt(r, b.d1);
+    L.polyline(r.lat.slice(i0, i1 + 2).map((la, k) => [la, r.lon[i0 + k]]), { color: "#7b3fbf", weight: 12, opacity: 0.3 })
+      .bindTooltip(`${b.label ? b.label + " · " : ""}${b.lo}–${b.hi} W · km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}`).addTo(state.layers);
+  }
   for (const e of events) {
     const p = pointAt(r, e.d);
     L.marker([p.lat, p.lon], { icon: L.divIcon({ className: "", html: `<span class="pin">${EVENT_ICON[e.type] || ""} ${escapeHtml(e.text)}</span>`, iconAnchor: [0, 10] }) })
-      .bindTooltip(`${(e.d / 1000).toFixed(1)} km · ${e.type}`).addTo(state.layers);
+      .bindTooltip(`${(e.d / 1000).toFixed(1)} km${e.time ? " (by time, estimated)" : ""} · ${e.type}`).addTo(state.layers);
   }
   // Projected prompts as small dots.
-  const prompts = state.result.alerts.filter((a) => ["fuel", "drink", "ceil", "htfu"].includes(a.kind)).map((a) => ({ d: state.samples[a.t - 1].dist, kind: a.kind, a }));
+  const prompts = state.result.alerts.filter((a) => ["fuel", "drink", "ceil", "htfu", "bandhi", "bandlo"].includes(a.kind)).map((a) => ({ d: state.samples[a.t - 1].dist, kind: a.kind, a }));
   for (const p of prompts.filter((x) => x.kind === "fuel" || x.kind === "drink")) {
     const pt = pointAt(r, p.d);
     L.circleMarker([pt.lat, pt.lon], { radius: 4, color: p.kind === "fuel" ? "#e08a00" : "#1d6fd1", fillOpacity: 1, weight: 1 })
@@ -179,10 +187,10 @@ function renderOverlays() {
   hoverMarker.addTo(state.layers);
   // Profile.
   const w = Math.max(500, $("profileWrap").clientWidth - 30);
-  state.profile = buildProfile($("profile"), w, 230, { route: r, kindAt, events, prompts });
+  state.profile = buildProfile($("profile"), w, 230, { route: r, kindAt, events, prompts, bands });
   state.profile.paint(state.hoverD);
   $("legend").innerHTML = ["flat", "climb", "long", "pitch", "down"].map((k) => `<span><i style="background:${TERRAIN_COL[k]}"></i>${TERRAIN_LABEL[k]}</span>`).join("") +
-    `<span><i style="background:#7b3fbf"></i>event</span><span><i style="background:#e08a00"></i>fuel prompt</span><span><i style="background:#1d6fd1"></i>drink prompt</span><span><i style="background:#d62828"></i>ceiling / HTFU alert</span>`;
+    `<span><i style="background:rgba(123,63,191,.35)"></i>power band</span><span><i style="background:#7b3fbf"></i>event</span><span><i style="background:#e08a00"></i>fuel prompt</span><span><i style="background:#1d6fd1"></i>drink prompt</span><span><i style="background:#d62828"></i>ceiling / HTFU alert</span>`;
 }
 
 function nearestDist(latlng) {
@@ -211,27 +219,75 @@ function tipText(d) {
   const f = state.result.frames[tickAt(d)];
   const g = gradeAt(state.route, d);
   const k = kindAt(d);
+  const b = f?.band;
   const parts = [`${(d / 1000).toFixed(1)} km · ${Math.round(pointAt(state.route, d).alt)} m · ${g.toFixed(1)}%`, `${TERRAIN_LABEL[k]}${f?.terrain && k !== "down" ? ` · ceiling ${f.terrain.w} W` : ""}`];
+  if (b) parts.push(`band ${b.label ? b.label + " " : ""}${b.lo}–${b.hi} W`);
   if (f) parts.push(`~${fmtClock(f.t)} in · ${f.power} W${f.gearLimited ? " · lowest gear" : ""}`);
   return parts.join("<br>");
 }
 
+let drag = null; // {d0, d1} while the mouse is down on the profile
+const profD = (e) => state.profile.distAt(e.clientX - $("profile").getBoundingClientRect().left);
+
+$("profile").addEventListener("mousedown", (e) => { if (state.profile) { drag = { d0: profD(e), d1: profD(e) }; e.preventDefault(); } });
+window.addEventListener("mouseup", (e) => {
+  if (!drag) return;
+  const { d0, d1 } = drag;
+  drag = null;
+  state.profile.paint(state.hoverD);
+  if (Math.abs(d1 - d0) >= 200) openBand(Math.min(d0, d1), Math.max(d0, d1));
+  else if (e.target === $("profile")) openAdd(d0);
+});
 $("profile").addEventListener("mousemove", (e) => {
   if (!state.profile) return;
-  const rect = e.target.getBoundingClientRect();
-  const d = state.profile.distAt(e.clientX - rect.left);
+  const d = profD(e);
+  if (drag) drag.d1 = d;
   setHover(d);
+  if (drag) state.profile.paint(d, [drag.d0, drag.d1]);
   const tip = $("tip");
-  tip.innerHTML = tipText(d);
+  tip.innerHTML = drag ? `${(Math.min(drag.d0, d) / 1000).toFixed(1)}–${(Math.max(drag.d0, d) / 1000).toFixed(1)} km · release to add a power band` : tipText(d);
   tip.style.display = "block";
   const x = e.clientX - $("profileWrap").getBoundingClientRect().left;
   tip.style.left = Math.min(x + 12, $("profileWrap").clientWidth - tip.offsetWidth - 8) + "px";
   tip.style.top = "6px";
 });
 $("profile").addEventListener("mouseleave", () => { $("tip").style.display = "none"; });
-$("profile").addEventListener("click", (e) => {
-  if (!state.profile) return;
-  openAdd(state.profile.distAt(e.clientX - e.target.getBoundingClientRect().left));
+
+// ---------- add band ----------
+function openBand(d0, d1) {
+  const r = state.route;
+  const a0 = pointAt(r, d0).alt, a1 = pointAt(r, d1).alt;
+  const grade = ((a1 - a0) / (d1 - d0)) * 100;
+  const f0 = state.result.frames[tickAt(d0)], f1 = state.result.frames[tickAt(d1)];
+  const ceil = state.plan.rules.ceil || {};
+  const climb = grade >= 2;
+  const top = climb ? ceil.climb ?? 160 : ceil.flat ?? 145;
+  $("bandFrom").value = (d0 / 1000).toFixed(1);
+  $("bandTo").value = (d1 / 1000).toFixed(1);
+  $("bandLow").value = top - 10;
+  $("bandHigh").value = top;
+  $("bandType").value = climb ? "climb" : "steady";
+  $("bandLabel").value = "";
+  $("bandInfo").textContent = `${((d1 - d0) / 1000).toFixed(1)} km at ${grade.toFixed(1)}% avg, ~${Math.max(1, Math.round((f1.t - f0.t) / 60))} min. Ceiling there: ${top} W.`;
+  $("bandDlg").showModal();
+  $("bandLabel").focus();
+}
+
+$("bandDlg").addEventListener("close", () => {
+  if ($("bandDlg").returnValue !== "ok") return;
+  const from = Number($("bandFrom").value), to = Number($("bandTo").value);
+  const lo = Number($("bandLow").value), hi = Number($("bandHigh").value);
+  if (!(to > from) || !(hi >= lo)) return;
+  const label = $("bandLabel").value.trim();
+  const item = `{ from_km: ${from}, to_km: ${to}, low: ${lo}, high: ${hi}, type: ${$("bandType").value}${label ? `, label: ${JSON.stringify(label)}` : ""} }`;
+  let text = insertListItem(editors.plan.text, "bands", item);
+  // Placed bands are by distance along the course: switch a time plan over (events keep their own positions).
+  if (/^anchor:\s*time\b/m.test(text)) text = text.replace(/^anchor:\s*time\b.*$/m, "anchor: course   # bands are placed along the route");
+  else if (!/^anchor:/m.test(text)) text = text.replace(/^(name:.*)$/m, "$1\nanchor: course");
+  editors.plan.text = text;
+  selectTab("plan");
+  save();
+  run();
 });
 
 // ---------- add event ----------
@@ -252,19 +308,19 @@ $("addDlg").addEventListener("close", () => {
   if (!text) return;
   const d = Number($("addKm").value) * 1000;
   const type = $("addType").value;
-  const pos = state.plan.anchor === "time" ? `at_min: ${Math.round(state.result.frames[tickAt(d)].t / 60)}` : `at_km: ${(d / 1000).toFixed(1)}`;
-  editors.plan.text = insertEvent(editors.plan.text, `{ ${pos}, type: ${type}, text: ${JSON.stringify(text)} }`);
+  // A place on the route: always by distance, whatever the plan's anchor.
+  editors.plan.text = insertListItem(editors.plan.text, "events", `{ at_km: ${(d / 1000).toFixed(1)}, type: ${type}, text: ${JSON.stringify(text)} }`);
   selectTab("plan");
   save();
   run();
 });
 
-/** Append "  - <item>" to the events list, keeping everything else (comments included) as it is. */
-function insertEvent(text, item) {
+/** Append "  - <item>" to a top-level list (events, bands), keeping everything else (comments included) as it is. */
+function insertListItem(text, key, item) {
   const lines = text.replace(/\s+$/, "").split("\n");
-  const i = lines.findIndex((l) => /^events:\s*(\[\s*\])?\s*(#.*)?$/.test(l));
-  if (i < 0) return lines.join("\n") + `\nevents:\n  - ${item}\n`;
-  lines[i] = "events:";
+  const i = lines.findIndex((l) => new RegExp(`^${key}:\\s*(\\[\\s*\\])?\\s*(#.*)?$`).test(l));
+  if (i < 0) return lines.join("\n") + `\n${key}:\n  - ${item}\n`;
+  lines[i] = `${key}:`;
   let j = i + 1;
   while (j < lines.length && (/^\s/.test(lines[j]) || lines[j].startsWith("-") || lines[j].trim() === "")) j++;
   while (j > i + 1 && lines[j - 1].trim() === "") j--;

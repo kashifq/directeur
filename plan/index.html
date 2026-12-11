@@ -80,7 +80,7 @@
       <canvas id="profile"></canvas>
       <div id="tip"></div>
       <div class="legend" id="legend"></div>
-      <p class="hint">Hover to see what the field would show there. Click the profile or the route on the map to add an event.</p>
+      <p class="hint">Hover to see what the field would show there. <b>Click</b> the profile or the route on the map to add an event; <b>drag</b> across the profile to add a power band.</p>
     </div>
   </section>
 
@@ -129,6 +129,27 @@
     <div class="row" style="margin-top:12px; justify-content:flex-end">
       <button value="cancel">Cancel</button>
       <button value="ok" class="primary" id="addOk">Add</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="bandDlg">
+  <form method="dialog">
+    <h3>Add power band</h3>
+    <p class="hint" id="bandInfo" style="margin-top:0"></p>
+    <div class="row">
+      <label style="margin:0">from <input type="number" id="bandFrom" step="0.1" min="0" style="width:80px"> km</label>
+      <label style="margin:0">to <input type="number" id="bandTo" step="0.1" min="0" style="width:80px"> km</label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label style="margin:0"><input type="number" id="bandLow" step="5" style="width:80px"> –</label>
+      <label style="margin:0"><input type="number" id="bandHigh" step="5" style="width:80px"> W</label>
+      <select id="bandType" aria-label="Band type"><option>steady</option><option>climb</option><option>hard</option><option>recover</option></select>
+    </div>
+    <label for="bandLabel">Label (shown on the Edge when you get there)</label>
+    <input type="text" id="bandLabel" maxlength="24" placeholder="e.g. Sally Gap">
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button value="cancel">Cancel</button>
+      <button value="ok" class="primary">Add band</button>
     </div>
   </form>
 </dialog>

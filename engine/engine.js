@@ -88,7 +88,9 @@ export class Engine {
     this.coastRun = 0;    // seconds of continuous coasting where you should be pedalling
     this.htfu = 0;
     this.bandIdx = 0;
-    this.eventIdx = 0;
+    this.bandEnteredAt = null;
+    this.bandArmed = true;
+    this.pending = plan.events.map((e) => ({ ...e, unit: e.unit ?? (plan.anchor === "time" ? "t" : "d") }));
     this.lastAlert = {};  // kind -> t of last alert
 
     this.fuelState = { sinceJ: 0, sinceS: 0, due: false, dueAt: null, lastRemind: null, prompts: 0, eaten: 0, delays: [] };
@@ -213,24 +215,24 @@ export class Engine {
     }
 
     // --- bands ---
-    const bands = this.plan.bands;
-    if (bands.length) {
-      while (this.bandIdx < bands.length - 1 && frame.pos >= bands[this.bandIdx].to) this.bandIdx++;
-      const b = bands[this.bandIdx];
-      if (frame.pos >= b.from && frame.pos < b.to) {
-        frame.band = b;
-        const v = b.metric === "hr" ? s.hr : b.metric === "pcp" ? (p10 / (this.ftp || 1)) * 100 : p10;
-        frame.bandState = v == null ? null : v < b.lo ? "under" : v > b.hi ? "over" : "in";
-      }
-    }
+    if (this.plan.bands.length) this.evalBands(frame, alerts, s);
 
-    // --- one-off events ---
-    const evs = this.plan.events;
-    while (this.eventIdx < evs.length && frame.pos >= evs[this.eventIdx].at) {
-      const e = evs[this.eventIdx++];
+    // --- one-off events: each by its own position (d = along the course, t = moving time) ---
+    const pos = (e) => (e.unit === "t" ? t : s.dist);
+    for (const e of this.pending) {
+      if (e.fired || pos(e) < e.at) continue;
+      e.fired = true;
       this.alert(alerts, "event", "info", { T: "Note", E: "Eat", D: "Drink", C: "Control", W: "Water / shop" }[e.type], e.text);
     }
-    if (this.eventIdx < evs.length) frame.nextEvent = { ...evs[this.eventIdx], in: evs[this.eventIdx].at - frame.pos };
+    this.pending = this.pending.filter((e) => !e.fired);
+    // Next event: the soonest, comparing distances via the average speed so far.
+    const avgV = t > 60 && s.dist > 0 ? s.dist / t : 6;
+    let best = null, bestS = Infinity;
+    for (const e of this.pending) {
+      const inS = e.unit === "t" ? e.at - t : (e.at - s.dist) / avgV;
+      if (inS < bestS) { bestS = inS; best = e; }
+    }
+    if (best) frame.nextEvent = { ...best, in: best.at - pos(best) };
 
     return frame;
   }
@@ -295,6 +297,46 @@ export class Engine {
     frame.viState = frame.p30 > frame.ceiling && !frame.gearLimited ? "spike" : "ok";
     if (frame.viState === "spike" && this.cooled("vispike", t, c.cool))
       this.alert(alerts, "vispike", "warn", "Ease off", `Keep 30s under ${frame.ceiling} W`);
+  }
+
+  evalBands(frame, alerts, s) {
+    const bands = this.plan.bands, t = this.t, pos = frame.pos;
+    const prevIdx = this.bandIdx;
+    while (this.bandIdx < bands.length - 1 && pos >= bands[this.bandIdx].to) this.bandIdx++;
+    const b = bands[this.bandIdx];
+    const inBand = pos >= b.from && pos < b.to && b.flag !== "f";
+    const unitLen = (len) => (this.plan.anchor === "time" ? `${Math.round(len / 60)} min` : `${(len / 1000).toFixed(1)} km`);
+    const unitW = (m) => (m === "hr" ? "bpm" : m === "pcp" ? "% FTP" : "W");
+    if (inBand) {
+      frame.band = b;
+      if (this.bandEnteredAt === null || this.bandIdx !== prevIdx) {
+        this.bandEnteredAt = t;
+        this.bandArmed = true;
+        this.alert(alerts, "band", "info", b.label || { s: "Steady", c: "Climb", h: "Hard", r: "Recover" }[b.flag], `${b.lo}–${b.hi} ${unitW(b.metric)} for ${unitLen(b.to - b.from)}`);
+      }
+      // 30 s power (or HR) against the band; no out-of-band alerts in the first 30 s (the average is still catching up).
+      const v = b.metric === "hr" ? s.hr : b.metric === "pcp" ? (frame.p30 / (this.ftp || 1)) * 100 : frame.p30;
+      frame.bandState = v == null || frame.powerMissing ? null : v < b.lo ? "under" : v > b.hi ? (frame.gearLimited ? "in" : "over") : "in";
+      if (frame.bandState === "in") this.bandArmed = true;
+      const settled = t - this.bandEnteredAt >= 30, tol = b.metric === "w" ? 5 : 2;
+      if (settled && v != null && !frame.powerMissing) {
+        if (v > b.hi + tol && !frame.gearLimited && (this.bandArmed ? this.cooled("bandhi", t, 60) : this.cooled("bandhi", t, 180))) {
+          this.bandArmed = false;
+          this.alert(alerts, "bandhi", "warn", `Above ${b.hi} ${unitW(b.metric)}`, `${b.label ? b.label + " · " : ""}${Math.round(v)} now`);
+        } else if (v < b.lo - tol && !frame.htfuNow && (this.bandArmed ? this.cooled("bandlo", t, 120) : this.cooled("bandlo", t, 300))) {
+          this.bandArmed = false;
+          this.alert(alerts, "bandlo", "warn", `Below ${b.lo} ${unitW(b.metric)}`, `${b.label ? b.label + " · " : ""}${Math.round(v)} now`);
+        }
+      }
+    } else {
+      this.bandEnteredAt = null;
+    }
+    // Next band ahead (not free), to show "in 1.2 km: Sally Gap 150–160".
+    for (let i = inBand ? this.bandIdx + 1 : this.bandIdx; i < bands.length; i++) {
+      if (bands[i].flag === "f" || bands[i].from < pos) continue;
+      frame.nextBand = { ...bands[i], in: bands[i].from - pos };
+      break;
+    }
   }
 
   evalCeil(frame, alerts, shortGrade) {
@@ -396,6 +438,7 @@ export function runPlan(plan, samples, opts = {}) {
       rideVI: last?.rideVI ?? null, tpVI: last?.tpVI ?? null,
       surgeAlerts: alerts.filter((a) => a.kind === "vispike").length, htfu: eng.htfu,
       ceilAlerts: alerts.filter((a) => a.kind === "ceil").length,
+      bandAlerts: alerts.filter((a) => a.kind === "bandhi" || a.kind === "bandlo").length,
       gearLimitedOverS: eng.gearLimitedOver ?? 0,
       ...eng.stats(),
     },

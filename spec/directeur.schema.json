@@ -15,7 +15,7 @@
         "distance",
         "course"
       ],
-      "description": "What positions are measured against: time (elapsed moving time), distance (elapsed distance) or course (distance along the loaded course)."
+      "description": "What bands are positioned against: time (moving time), distance (elapsed distance) or course (distance along the loaded course). Events carry their own position (at_km or at_min)."
     },
     "course_length_m": {
       "type": "number",
@@ -323,17 +323,43 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "from_km": {
+            "type": "number",
+            "description": "Start of the band, km along the course (course or distance anchor)."
+          },
+          "to_km": {
+            "type": "number",
+            "description": "End of the band, km along the course."
+          },
+          "from_m": {
+            "type": "number"
+          },
+          "to_m": {
+            "type": "number"
+          },
+          "from_min": {
+            "type": "number",
+            "description": "Start, minutes of moving time (time anchor)."
+          },
+          "to_min": {
+            "type": "number",
+            "description": "End, minutes of moving time (time anchor)."
+          },
           "length_m": {
             "type": "number",
-            "description": "Band length in metres (distance or course anchor)."
+            "description": "Sequential bands: length in metres, one after another from the start (course or distance anchor)."
           },
           "length_s": {
             "type": "number",
-            "description": "Band length in seconds (time anchor)."
+            "description": "Sequential bands: length in seconds (time anchor)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Name shown on the Edge when you reach the band, e.g. a climb's name."
           },
           "low": {
             "type": "number",
-            "description": "Lower bound."
+            "description": "Lower bound (W, bpm or % FTP)."
           },
           "high": {
             "type": "number",
@@ -344,16 +370,17 @@
               "steady",
               "climb",
               "hard",
-              "recover",
-              "free"
-            ]
+              "recover"
+            ],
+            "description": "steady, climb, hard or recover."
           },
           "metric": {
             "enum": [
               "watts",
               "hr",
               "pct_ftp"
-            ]
+            ],
+            "description": "watts (default), hr or pct_ftp."
           }
         },
         "required": [
@@ -369,17 +396,21 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "at_s": {
-            "type": "number"
-          },
-          "at_min": {
-            "type": "number"
+          "at_km": {
+            "type": "number",
+            "description": "A place: km along the course (elapsed distance if no course is loaded)."
           },
           "at_m": {
-            "type": "number"
+            "type": "number",
+            "description": "A place: metres along the course."
           },
-          "at_km": {
-            "type": "number"
+          "at_min": {
+            "type": "number",
+            "description": "A time: minutes of moving time."
+          },
+          "at_s": {
+            "type": "number",
+            "description": "A time: seconds of moving time."
           },
           "type": {
             "enum": [

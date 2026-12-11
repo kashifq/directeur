@@ -14,8 +14,8 @@ function setup(canvas, w, h) {
 }
 
 /**
- * @param data {route, kindAt(d) -> terrain key, events: [{d, type, text}], prompts: [{d, kind}]}
- * @returns {paint(cursorD|null), distAt(cssX)}
+ * @param data {route, kindAt(d) -> terrain key, events: [{d, type, text}], prompts: [{d, kind}], bands: [{d0, d1, lo, hi, label}]}
+ * @returns {paint(cursorD|null, selection [d0, d1]|null), distAt(cssX)}
  */
 export function buildProfile(canvas, cssW, cssH, data) {
   const { route } = data;
@@ -65,6 +65,16 @@ export function buildProfile(canvas, cssW, cssH, data) {
     const row = p.kind === "fuel" ? 0 : p.kind === "drink" ? 1 : 2;
     o.fillRect(xOf(p.d) - 1, 4 + row * 7, 3, 5);
   }
+  // Plan bands: shaded spans with their range and label.
+  for (const b of data.bands || []) {
+    const x0 = xOf(b.d0), x1 = xOf(b.d1);
+    o.fillStyle = "rgba(123,63,191,0.13)"; o.fillRect(x0, top, x1 - x0, H);
+    o.fillStyle = "rgba(123,63,191,0.9)"; o.fillRect(x0, top, x1 - x0, 3);
+    o.font = "600 11px system-ui, sans-serif"; o.textAlign = "left";
+    const tag = `${b.label ? b.label + " " : ""}${b.lo}–${b.hi}`;
+    if (o.measureText(tag).width < x1 - x0 + 40) o.fillText(tag, x0 + 2, top + 15);
+    o.font = "11px system-ui, sans-serif";
+  }
   // Plan events: pins through the profile.
   for (const e of data.events) {
     const x = xOf(e.d);
@@ -72,9 +82,15 @@ export function buildProfile(canvas, cssW, cssH, data) {
     o.beginPath(); o.arc(x, top - 8, 5, 0, Math.PI * 2); o.fill();
   }
 
-  const paint = (cursorD) => {
+  const paint = (cursorD, sel = null) => {
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.drawImage(off, 0, 0, cssW, cssH);
+    if (sel) {
+      const a = xOf(Math.min(sel[0], sel[1])), b = xOf(Math.max(sel[0], sel[1]));
+      ctx.fillStyle = "rgba(29,111,209,0.18)"; ctx.fillRect(a, top, b - a, H);
+      ctx.fillStyle = "#1d6fd1"; ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(`${(Math.abs(sel[1] - sel[0]) / 1000).toFixed(1)} km`, (a + b) / 2, top + 30);
+    }
     if (cursorD == null) return;
     const x = xOf(cursorD);
     ctx.fillStyle = "#1d6fd1"; ctx.fillRect(x - 0.5, top, 1.5, H);

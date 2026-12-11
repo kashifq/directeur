@@ -18,10 +18,10 @@ Status: **draft**. Every field below can still change until the first ride on th
 | Record | Syntax | Meaning |
 |---|---|---|
 | Header | `DP1 <name...>` | Must be the first line. The field rejects any other version. |
-| Anchor | `@ <course\|dist\|time> [len=<m>]` | What positions are measured against: course distance (from `distanceToDestination`), elapsed distance, or elapsed time in seconds. |
+| Anchor | `@ <course\|dist\|time> [len=<m>]` | What bands are positioned against: course distance (from `distanceToDestination`), elapsed distance, or elapsed time in seconds. |
 | Params | `P key=value ...` | Rider model used by the rules: `cp`, `wp` (W′ in J), `hrmax`, `lt1`, and so on. |
-| Band | `B <span> <lo> <hi> [flag] [metric]` | Target range over the next `<span>` metres (or seconds when the anchor is time). Each band starts where the previous one ended. `metric` is `w` (the default), `hr` or `pcp`. `flag` is one of `s`teady, `c`limb, `h`ard, `r`ecover, `f`ree. |
-| Event | `E <at> <type> <text...>` | One-off alert at an absolute position. `type` is one of `T`ext, `E`at, `D`rink, `C`ontrol, `W`ater/shop. |
+| Band | `B <span> <lo> <hi> [flag] [metric] [label...]` | Target range over the next `<span>` metres (or seconds when the anchor is time). Each band starts where the previous one ended; a gap is a free band (`B <span> 0 0 f`). `metric` is `w` (the default), `hr` or `pcp` (% FTP). `flag` is one of `s`teady, `c`limb, `h`ard, `r`ecover, `f`ree. A label (needs flag and metric written out) is announced when you reach the band. The field shows the band, the next band coming up, and alerts when 30 s power is above or below it (5 W leeway; not when gear-limited). |
+| Event | `E <d\|t><at> <type> <text...>` | One-off alert. Each event has its own position: `d38200` = metres along the course (elapsed distance if no course is loaded), `t6300` = seconds of moving time. A bare number follows the plan's anchor. `type` is one of `T`ext, `E`at, `D`rink, `C`ontrol, `W`ater/shop. |
 | Rule | `R <kind> key=value ...` | Turns on a rule built into the field, with these parameters. See below. |
 | End | `END [crc16-hex]` | Must be the last line, so a missing END means the fetch was cut off. The CRC-16/CCITT-FALSE checksum of every byte before this line is optional: planners should add it, hand-written plans can leave it out (or write `0000`). |
 

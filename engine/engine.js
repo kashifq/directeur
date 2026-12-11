@@ -107,8 +107,9 @@ export class Engine {
     this.drinkState = { sinceS: 0, prompts: 0 };
   }
 
+  // Course position: metres along the loaded course (s.course), else elapsed distance.
   position(s) {
-    return this.plan.anchor === "time" ? this.t : s.dist;
+    return this.plan.anchor === "time" ? this.t : this.plan.anchor === "course" ? s.course ?? s.dist : s.dist;
   }
 
   cooled(kind, t, cool) {
@@ -228,7 +229,8 @@ export class Engine {
     if (this.plan.bands.length) this.evalBands(frame, alerts, s);
 
     // --- one-off events: each by its own position (d = along the course, t = moving time) ---
-    const pos = (e) => (e.unit === "t" ? t : s.dist);
+    const dpos = s.course ?? s.dist;
+    const pos = (e) => (e.unit === "t" ? t : dpos);
     for (const e of this.pending) {
       if (e.fired || pos(e) < e.at) continue;
       e.fired = true;
@@ -239,7 +241,7 @@ export class Engine {
     const avgV = t > 60 && s.dist > 0 ? s.dist / t : 6;
     let best = null, bestS = Infinity;
     for (const e of this.pending) {
-      const inS = e.unit === "t" ? e.at - t : (e.at - s.dist) / avgV;
+      const inS = e.unit === "t" ? e.at - t : (e.at - dpos) / avgV;
       if (inS < bestS) { bestS = inS; best = e; }
     }
     if (best) frame.nextEvent = { ...best, in: best.at - pos(best) };

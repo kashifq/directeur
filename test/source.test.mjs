@@ -31,8 +31,15 @@ test("typos are errors with a suggestion", () => {
   assert.match(errors.join("\n"), /terain_ceilings: unknown \(did you mean terrain_ceilings\?\)/);
 });
 
+test("event and band units must match the anchor", () => {
+  assert.match(compileYaml("events:\n  - { at_km: 5, text: x }\n").errors[0], /need anchor: course/);
+  assert.match(compileYaml("anchor: course\nevents:\n  - { at_min: 5, text: x }\n").errors[0], /need anchor: time/);
+  assert.deepEqual(compileYaml("anchor: course\nevents:\n  - { at_km: 5, type: water, text: Shop }\n").errors, []);
+});
+
 test("identical neighbouring bands are run-length merged", () => {
-  const { text } = compileYaml(`bands:
+  const { text } = compileYaml(`anchor: distance
+bands:
   - { length_m: 100, low: 140, high: 150 }
   - { length_m: 100, low: 140, high: 150 }
   - { length_m: 100, low: 150, high: 160, type: climb }

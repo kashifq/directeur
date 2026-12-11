@@ -114,11 +114,14 @@ export function compileSource(src) {
     out.push(`R ${r.code}${kv.length ? " " + kv.join(" ") : ""}`);
   }
 
+  const byTime = (src.anchor ?? "time") === "time";
   // Bands, run-length merged: neighbours with the same range and type become one.
   let prev = null;
   const bands = [];
   (src.bands ?? []).forEach((b, i) => {
     const p = `bands[${i}].`;
+    if (byTime && b.length_m != null) return errors.push(`${p}length_m needs anchor: course or distance (use length_s)`);
+    if (!byTime && b.length_s != null) return errors.push(`${p}length_s needs anchor: time (use length_m)`);
     const len = b.length_m ?? b.length_s;
     const type = BAND_TYPES[b.type ?? "steady"], metric = BAND_METRICS[b.metric ?? "watts"];
     const lo = b.low ?? b.low_w, hi = b.high ?? b.high_w;
@@ -133,6 +136,8 @@ export function compileSource(src) {
 
   (src.events ?? []).forEach((e, i) => {
     const p = `events[${i}].`;
+    if (byTime && (e.at_m != null || e.at_km != null)) return errors.push(`${p}at_km/at_m need anchor: course or distance (this plan is by time; use at_min or at_s)`);
+    if (!byTime && (e.at_s != null || e.at_min != null)) return errors.push(`${p}at_min/at_s need anchor: time (this plan is by distance; use at_km or at_m)`);
     const at = e.at_s ?? e.at_m ?? (e.at_km != null ? e.at_km * 1000 : e.at_min != null ? e.at_min * 60 : undefined);
     const type = EVENT_TYPES[e.type ?? "note"];
     if (!isNum(at) || at < 0) return errors.push(`${p}needs at_s, at_min, at_m or at_km`);

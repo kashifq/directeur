@@ -17,6 +17,7 @@
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); background: #fff; display: flex; align-items: baseline; gap: 12px; }
   header h1 { font-size: 18px; margin: 0; }
   header span { color: var(--dim); }
+  header nav a { color: var(--accent); text-decoration: none; margin-right: 10px; }
   main { display: grid; grid-template-columns: 440px minmax(0, 1fr) 310px; gap: 16px; padding: 16px 20px; align-items: start; }
   .panel { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
   .panel + .panel { margin-top: 12px; }
@@ -63,6 +64,7 @@
 <body>
 <header>
   <h1>Directeur simulator</h1>
+  <nav><a href="../plan/">Planner</a><a href="../sim/">Simulator</a></nav>
   <span>Replay a ride through a DP1 plan and see what the Edge field would have shown.</span>
 </header>
 <main>

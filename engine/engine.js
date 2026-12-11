@@ -97,7 +97,13 @@ export class Engine {
     this.pending = plan.events.map((e) => ({ ...e, unit: e.unit ?? (plan.anchor === "time" ? "t" : "d") }));
     this.lastAlert = {};  // kind -> t of last alert
 
-    this.fuelState = { sinceJ: 0, sinceS: 0, due: false, dueAt: null, lastRemind: null, prompts: 0, eaten: 0, delays: [] };
+    this.gulp = plan.params.gulp ?? 20; // ml per gulp: drink prompts are counted in gulps
+    this.fuelState = {
+      sinceJ: 0, sinceS: 0, totJ: 0, due: false, dueAt: null, lastRemind: null, prompts: 0, eaten: 0, logged: 0, delays: [],
+      dose: null, outAt: null,
+      // Carrying mode: what's left of each supply (bottles pooled per drink).
+      pools: plan.supplies?.length ? plan.supplies.map((x) => (x.kind === "l" ? { ...x, ml: x.ml * x.count } : { ...x, left: x.count })) : null,
+    };
     this.drinkState = { sinceS: 0, prompts: 0 };
   }
 
@@ -376,46 +382,113 @@ export class Engine {
     }
   }
 
+  /**
+   * Fueling. Two modes:
+   *  - chunks (no supplies): "Eat g g" every `kj` kJ (or `s` ticks).
+   *  - carrying (the plan lists supplies): one carb balance, target = g per kJ (or per tick) of work so far,
+   *    minus what you've logged. The next dose comes from whatever you have the most carbs left in:
+   *    a drink dose of about `dose` g, counted in gulps (param gulp, ml), or one piece of food.
+   *    It is prompted once you're 80% of that dose behind.
+   * Either way LAP means "yes": it logs the prompt that is due. LAP with nothing due does nothing.
+   */
   evalFuel(frame, alerts, lap) {
     const c = this.fuel, f = this.fuelState, t = this.t;
-    // Whole joules (no float drift). During a dropout, estimate from the last 10 min of power.
-    f.sinceJ += frame.powerMissing ? Math.round(tailMean(this.p, 600)) : frame.power;
+    // Whole joules (no float drift). During a dropout, estimate from the last 600 samples.
+    const j = frame.powerMissing ? Math.round(tailMean(this.p, 600)) : frame.power;
+    f.sinceJ += j; f.totJ += j;
     f.sinceS += 1;
-    if (lap && c.ack === "lap") {
-      f.eaten += 1;
-      if (f.due) f.delays.push(t - f.dueAt);
-      f.sinceJ = 0; f.sinceS = 0; f.due = false; f.dueAt = null; f.lastRemind = null;
-      alerts.push({ t, kind: "ate", level: "info", title: "Logged", text: `${c.g} g carbs` });
-    }
     const byKj = c.kj !== undefined;
+    const ack = c.ack === "lap";
+
+    if (lap && ack && f.due) {
+      f.eaten += 1;
+      f.delays.push(t - f.dueAt);
+      const d = f.dose;
+      if (d) {
+        f.logged += d.g;
+        if (d.src.kind === "l") d.src.ml -= d.gulps * this.gulp; else d.src.left -= 1;
+      } else f.logged += c.g;
+      f.sinceJ = 0; f.sinceS = 0; f.due = false; f.dueAt = null; f.lastRemind = null;
+      alerts.push({ t, kind: "ate", level: "info", title: "Logged", text: d ? `${Math.round(d.g)} g · ${d.src.name}` : `${c.g} g carbs` });
+    }
+
+    const pw = tailMean(this.p, 600), etaOk = this.p.length >= 120 && pw > 5;
+    const promptText = (d) => (d.src.kind === "l" ? `${d.gulps} gulps · ${Math.round(d.g)} g` : `${Math.round(d.g)} g`);
+    const promptTitle = (d) => (d.src.kind === "l" ? "Drink carbs" : `Eat ${d.src.name}`);
+
+    if (f.pools) {
+      // ---- carrying mode ----
+      const rate = byKj ? c.g / (c.kj * 1000) : c.g / (c.s ?? 3600); // g per joule, or g per tick
+      const target = rate * (byKj ? f.totJ : t);
+      const behind = target - f.logged;
+      if (!f.due) {
+        // Next dose: from the supply with the most carbs left.
+        let best = null, bestG = 0;
+        for (const src of f.pools) {
+          const left = src.kind === "l" ? (src.ml >= this.gulp ? (src.ml * src.gpl) / 1000 : 0) : src.left * src.g;
+          if (left > bestG) { bestG = left; best = src; }
+        }
+        if (best?.kind === "l") {
+          const perGulp = (this.gulp * best.gpl) / 1000;
+          const gulps = Math.max(1, Math.min(Math.floor(best.ml / this.gulp), Math.round((c.dose ?? 15) / perGulp)));
+          f.dose = { src: best, gulps, g: gulps * perGulp };
+        } else f.dose = best ? { src: best, gulps: 0, g: best.g } : null;
+        if (f.dose && behind >= 0.8 * f.dose.g) {
+          f.prompts += 1;
+          if (ack) { f.due = true; f.dueAt = t; f.lastRemind = t; }
+          this.alert(alerts, "fuel", "warn", promptTitle(f.dose), promptText(f.dose));
+          if (!ack) { // no acknowledgement: count it as taken
+            f.eaten += 1; f.logged += f.dose.g;
+            if (f.dose.src.kind === "l") f.dose.src.ml -= f.dose.gulps * this.gulp; else f.dose.src.left -= 1;
+            f.due = false;
+          }
+        } else if (!f.dose && behind >= (c.dose ?? 15) && !f.outAt) {
+          f.outAt = t;
+          this.alert(alerts, "fuel", "warn", "Out of carbs", `${Math.round(behind)} g behind`);
+        }
+      } else if (t - f.lastRemind >= c.remind) {
+        f.lastRemind = t;
+        this.alert(alerts, "fuel", "warn", promptTitle(f.dose), `Overdue ${Math.round((t - f.dueAt) / 60)} min · ${promptText(f.dose)}`);
+      }
+      const leftG = f.pools.reduce((a, p) => a + (p.kind === "l" ? (p.ml * p.gpl) / 1000 : p.left * p.g), 0);
+      let toGo = null, eta = null;
+      if (!f.due && f.dose) {
+        const need = Math.max(0, 0.8 * f.dose.g - behind);
+        if (byKj) { toGo = need / rate / 1000; eta = etaOk ? (toGo * 1000) / pw : null; } else { toGo = need / rate; eta = toGo; }
+      }
+      frame.fuel = {
+        mode: "carry", due: f.due, overdueS: f.due ? t - f.dueAt : 0, dose: f.dose && { name: f.dose.src.name, kind: f.dose.src.kind, gulps: f.dose.gulps, g: Math.round(f.dose.g) },
+        toGo, unit: byKj ? "kJ" : "s", eta, behind, logged: f.logged, leftG, out: !f.dose, prompts: f.prompts, eaten: f.eaten,
+      };
+      return;
+    }
+
+    // ---- chunks mode ----
     const reached = byKj ? f.sinceJ >= c.kj * 1000 : f.sinceS >= c.s;
     if (reached && !f.due) {
       f.prompts += 1;
-      if (c.ack === "lap") { f.due = true; f.dueAt = t; f.lastRemind = t; }
-      else { f.sinceJ = 0; f.sinceS = 0; f.eaten += 1; }
-      this.alert(alerts, "fuel", "warn", `Eat ${c.g} g`, c.ack === "lap" ? "Press LAP when done" : "");
+      if (ack) { f.due = true; f.dueAt = t; f.lastRemind = t; }
+      else { f.sinceJ = 0; f.sinceS = 0; f.eaten += 1; f.logged += c.g; }
+      this.alert(alerts, "fuel", "warn", `Eat ${c.g} g`, ack ? "Press LAP when done" : "");
     } else if (f.due && t - f.lastRemind >= c.remind) {
       f.lastRemind = t;
       this.alert(alerts, "fuel", "warn", `Eat ${c.g} g`, `Overdue ${Math.round((t - f.dueAt) / 60)} min, press LAP when done`);
     }
-    // ETA to the next prompt, from the last 10 minutes of power.
     let eta = null, toGo = null;
     if (!f.due) {
-      if (byKj) {
-        toGo = c.kj - f.sinceJ / 1000;
-        const pw = tailMean(this.p, 600);
-        eta = this.p.length >= 120 && pw > 5 ? (toGo * 1000) / pw : null; // need 2 min of data for a sane ETA
-      } else {
-        toGo = c.s - f.sinceS; eta = toGo;
-      }
+      if (byKj) { toGo = c.kj - f.sinceJ / 1000; eta = etaOk ? (toGo * 1000) / pw : null; }
+      else { toGo = c.s - f.sinceS; eta = toGo; }
     }
-    frame.fuel = { due: f.due, overdueS: f.due ? t - f.dueAt : 0, toGo, unit: byKj ? "kJ" : "s", eta, g: c.g, prompts: f.prompts, eaten: f.eaten };
+    frame.fuel = { mode: "chunks", due: f.due, overdueS: f.due ? t - f.dueAt : 0, toGo, unit: byKj ? "kJ" : "s", eta, g: c.g, logged: f.logged, prompts: f.prompts, eaten: f.eaten };
   }
 
   stats() {
     const f = this.fuelState;
     return {
-      fuelPrompts: f.prompts, fuelEaten: f.eaten, carbsG: f.eaten * (this.fuel?.g ?? 0),
+      fuelPrompts: f.prompts, fuelEaten: f.eaten, carbsG: Math.round(f.logged),
+      carriedG: f.pools ? Math.round((this.plan.supplies ?? []).reduce((a, x) => a + (x.kind === "l" ? (x.gpl * x.ml * x.count) / 1000 : x.g * x.count), 0)) : null,
+      leftG: f.pools ? Math.round(f.pools.reduce((a, p) => a + (p.kind === "l" ? (p.ml * p.gpl) / 1000 : p.left * p.g), 0)) : null,
+      outOfCarbsAt: f.outAt,
       avgFuelDelayS: f.delays.length ? f.delays.reduce((a, b) => a + b, 0) / f.delays.length : null,
       drinkPrompts: this.drinkState.prompts,
     };

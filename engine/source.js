@@ -25,7 +25,7 @@ export const RULES = {
     },
   },
   power_cap: { code: "cap", keys: { max_w: "w", max_hr: "hr", average_s: "avg", alert_every_s: "cool" } },
-  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", acknowledge: "ack", remind_every_s: "remind" } },
+  fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", sip_g: "dose", acknowledge: "ack", remind_every_s: "remind" } },
   drinking: { code: "drink", keys: { every_s: "s" } },
   band_alerts: {
     code: "band",
@@ -40,12 +40,13 @@ export const RULES = {
 const PARAMS = {
   ftp_w: "ftp", lt1_w: "lt1", cp_w: "cp", w_prime_j: "wp", max_hr: "hrmax", weight_kg: "kg",
   lowest_gear_chainring: "ring", lowest_gear_cog: "cog", wheel_circumference_mm: "wheel", min_cadence_rpm: "minrpm",
+  gulp_ml: "gulp",
 };
 const ANCHORS = { time: "time", distance: "dist", course: "course" };
 const BAND_TYPES = { steady: "s", climb: "c", hard: "h", recover: "r", free: "f" };
 const BAND_METRICS = { watts: "w", hr: "hr", pct_ftp: "pcp" };
 const EVENT_TYPES = { note: "T", eat: "E", drink: "D", control: "C", water: "W" };
-const TOP = ["name", "anchor", "course_length_m", "rider", "rules", "bands", "events"];
+const TOP = ["name", "anchor", "course_length_m", "rider", "rules", "carrying", "bands", "events"];
 
 function editDistance(a, b) {
   const d = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -122,6 +123,26 @@ export function compileSource(src) {
     }
     out.push(`R ${r.code}${kv.length ? " " + kv.join(" ") : ""}`);
   }
+
+  // What you're carrying to eat and drink: F l <g per litre> <ml> <count> <name> | F s <g> <count> <name>.
+  if (src.carrying != null && !Array.isArray(src.carrying)) errors.push("carrying: must be a list");
+  (Array.isArray(src.carrying) ? src.carrying : []).forEach((c, i) => {
+    const p = `carrying[${i}].`;
+    const name = String(c?.name ?? "").replace(/\s+/g, " ").trim();
+    const count = c?.count ?? 1;
+    if (!c || typeof c !== "object") return errors.push(`${p}expected { name, carbs_g } or { name, carbs_g_per_l, ml }`);
+    for (const k of Object.keys(c)) if (!["name", "carbs_g", "carbs_g_per_l", "ml", "count"].includes(k)) unknown(errors, p, k, ["name", "carbs_g", "carbs_g_per_l", "ml", "count"]);
+    if (!name) return errors.push(`${p}name is required`);
+    if (!(Number.isInteger(count) && count > 0)) return errors.push(`${p}count must be a whole number > 0`);
+    if (c.carbs_g_per_l != null || c.ml != null) {
+      if (c.carbs_g != null) return errors.push(`${p}a drink has carbs_g_per_l and ml; food has carbs_g, not both`);
+      if (!(c.carbs_g_per_l > 0) || !(c.ml > 0)) return errors.push(`${p}a drink needs carbs_g_per_l > 0 and ml > 0`);
+      out.push(`F l ${fmt(c.carbs_g_per_l)} ${fmt(c.ml)} ${count} ${name}`);
+    } else {
+      if (!(c.carbs_g > 0)) return errors.push(`${p}food needs carbs_g > 0`);
+      out.push(`F s ${fmt(c.carbs_g)} ${count} ${name}`);
+    }
+  });
 
   const byTime = (src.anchor ?? "time") === "time";
   // Bands come in two styles (not mixed in one plan):
@@ -248,6 +269,11 @@ const DOCS = {
   "fueling": "Carb prompts by work done (every_kj) or time (every_s). Press LAP when you've eaten.",
   "fueling.carbs_g": "Grams per prompt.", "fueling.every_kj": "Prompt every this many kJ.", "fueling.every_s": "Prompt every this many seconds (instead of kJ).",
   "fueling.acknowledge": "lap: prompt stays until you press LAP. none: prompt and move on.", "fueling.remind_every_s": "Repeat an unacknowledged prompt (s). Default 300.",
+  carrying: "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { name, carbs_g_per_l, ml, count }. Food: { name, carbs_g, count }.",
+  "carrying.name": "Shown in the prompt, e.g. Dates.", "carrying.carbs_g": "Carbs in one piece of food, g.",
+  "carrying.carbs_g_per_l": "Carbs per litre of a drink mix, g.", "carrying.ml": "Volume of one bottle, ml.", "carrying.count": "How many (pieces or bottles). Default 1.",
+  "rider.gulp_ml": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10.",
+  "fueling.sip_g": "Carbs per drink prompt, g. Default 15.",
   "drinking": "Drink prompts on a timer.", "drinking.every_s": "Prompt every this many seconds.",
   "band_alerts": "How firmly power bands are enforced. Always on when the plan has bands; set keys to change the defaults.",
   "band_alerts.tolerance_w": "Leeway beyond a watts band before it counts as out (W). Default 5.",
@@ -283,6 +309,17 @@ export function jsonSchema() {
       course_length_m: num("course_length_m"),
       rider: { type: "object", additionalProperties: false, properties: Object.fromEntries(Object.keys(PARAMS).map((k) => [k, num(`rider.${k}`)])) },
       rules: { type: "object", additionalProperties: false, properties: rules },
+      carrying: {
+        type: "array", description: DOCS.carrying,
+        items: {
+          type: "object", additionalProperties: false, required: ["name"],
+          properties: {
+            name: { type: "string", description: DOCS["carrying.name"] },
+            carbs_g: num("carrying.carbs_g"), carbs_g_per_l: num("carrying.carbs_g_per_l"),
+            ml: num("carrying.ml"), count: { type: "integer", minimum: 1, description: DOCS["carrying.count"] },
+          },
+        },
+      },
       bands: {
         type: "array", description: "Target ranges, one after another. Neighbours with the same range and type are merged when compiled.",
         items: {

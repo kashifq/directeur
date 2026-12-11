@@ -1,3 +1,5 @@
 DP1 Endurance + fueling
 @ time
-END d0ae
+F l 130 1000 1 Carb mix
+F s 20 4 Dates
+END e326

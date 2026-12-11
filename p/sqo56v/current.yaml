@@ -2,3 +2,6 @@
 # Today's plan. Anything not set here comes from rider.yaml.
 name: Endurance + fueling
 anchor: time
+carrying:            # what's on the bike today; prompts pace these from your work
+  - { name: Carb mix, carbs_g_per_l: 130, ml: 1000 }
+  - { name: Dates, carbs_g: 20, count: 4 }

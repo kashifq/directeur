@@ -101,7 +101,30 @@ export function drawScreen(ctx, fr, plan, overlay) {
   hline(ctx, y);
 
   // Fuel block.
-  if (fr.fuel) {
+  if (fr.fuel?.mode === "carry") {
+    // One block for all fueling, drink or food: what's next, or what to take now.
+    const f = fr.fuel, d = f.dose;
+    const what = d ? (d.kind === "l" ? `DRINK ${d.gulps} gulps` : `EAT ${d.name}`) : "";
+    if (f.due && d) {
+      ctx.fillStyle = C.amber;
+      ctx.fillRect(0, y, SCREEN_W, 84);
+      text(ctx, what.slice(0, 16), 10, y + 44, 32, "#fff", "left", "800");
+      text(ctx, `${d.g} g · LAP = yes · ${fmtMin(f.overdueS)}`, 10, y + 72, 15, "#fff", "left", "600");
+    } else if (f.out) {
+      ctx.fillStyle = C.amber;
+      ctx.fillRect(0, y, SCREEN_W, 84);
+      text(ctx, "OUT OF CARBS", 10, y + 44, 28, "#fff", "left", "800");
+      text(ctx, `${Math.max(0, Math.round(f.behind))} g behind`, 10, y + 72, 15, "#fff", "left", "600");
+    } else {
+      text(ctx, `FUEL · next ${d.kind === "l" ? `${d.gulps} gulps` : d.name.toLowerCase()}`.slice(0, 30), 10, y + 22, 12, C.dim);
+      const togo = f.unit === "kJ" ? `${Math.max(0, Math.round(f.toGo))} kJ` : fmtMin(f.toGo);
+      text(ctx, `in ${togo}`, 10, y + 56, 30, C.ink, "left", "700");
+      if (f.unit === "kJ") text(ctx, `~${fmtMin(f.eta)}`, SCREEN_W - 10, y + 56, 18, C.dim, "right");
+      text(ctx, `${Math.round(f.leftG)} g left`, SCREEN_W - 10, y + 22, 12, C.dim, "right");
+    }
+    y += 84;
+    hline(ctx, y);
+  } else if (fr.fuel) {
     const f = fr.fuel;
     if (f.due) {
       ctx.fillStyle = C.amber;

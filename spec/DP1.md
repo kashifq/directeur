@@ -25,6 +25,7 @@ first ride on the device.
 | Params | `P key=value ...` | Rider model. See *Params*. Several `P` lines merge. |
 | Band | `B <span> <lo> <hi> [flag [metric [label...]]]` | A target range over the next `<span>` metres (seconds when the anchor is `time`). See *Bands*. |
 | Event | `E [d\|t]<at> <type> <text...>` | A one-off alert. See *Events*. |
+| Supply | `F l <g/L> <ml> <count> <name...>` or `F s <g> <count> <name...>` | Something you carry to fuel with: a drink (carbs per litre, ml per bottle, bottles) or a food (carbs per piece, pieces). See `fuel`. |
 | Rule | `R <kind> [key=value ...]` | Turns on a rule built into the field. See *Rules*. `R <kind> off=1` turns off a rule the rider file turns on. |
 | End | `END [crc16-hex]` | Must be the last line, so a missing END means the fetch was cut off. The CRC-16/CCITT-FALSE of every byte before this line is optional: planners should add it, hand-written plans can leave it out (or write `0000`). |
 
@@ -77,6 +78,7 @@ first ride on the device.
 | `ring`, `cog` | Lowest gear: chainring and cog teeth. With both set, the field can tell when you are gear-limited. |
 | `wheel` | Wheel circumference, mm. Default 2155. |
 | `minrpm` | Minimum cadence you'd ride at, rpm. Default 60. |
+| `gulp` | One gulp, ml. Drink prompts are counted in gulps. Default 20. |
 
 **Gear-limited** means all of these hold on a tick:
 - cadence > 20 rpm and speed > 0.5 m/s;
@@ -139,19 +141,28 @@ The rider file and the plan merge key by key, and the plan wins.
 
 ### `fuel`: carbs
 
-`g=30 kj s ack=lap remind=300`
+`g=30 kj s dose=15 ack=lap remind=300`
 
-- A prompt "Eat g g" every `kj` kJ, or every `s` ticks if `kj` isn't set. During a power dropout, kJ are estimated from the average of the last 600 samples.
-- `ack=lap` (the default):
-  - The prompt stays due until you press LAP, which logs "ate" and restarts the count.
-  - Until then, there's a reminder every `remind` s ("Overdue n min").
-  - A LAP press with nothing due also logs "ate" and restarts the count.
-- `ack=none`: prompt, then restart the count straight away.
-- The field shows the kJ (or time) to the next prompt, and an ETA from the average of the last 600 samples (once there are 120).
+The target is `g` grams per `kj` kJ of work (or, if `kj` isn't set, per `s` ticks). During a power dropout, kJ are estimated from the average of the last 600 samples.
+
+**LAP means "yes".** With `ack=lap` (the default), a prompt stays due until you press LAP, which logs it. Until then there's a reminder every `remind` s ("Overdue n min"). LAP with nothing due does nothing. With `ack=none`, every prompt is counted as taken straight away.
+
+**With supplies (`F` records): one carb balance.**
+- **Behind** = target so far (`g`/`kj` × kJ ridden) − carbs logged.
+- **Next dose** comes from the supply with the most carbs left. Bottles of the same drink are pooled.
+  - A drink dose is `gulps` = round(`dose` / (`gulp` × g/L / 1000)), at least 1 and no more than is left. It gives `gulps` × `gulp` × g/L / 1000 g. Prompt: "Drink carbs · 6 gulps · 16 g".
+  - A food dose is one piece. Prompt: "Eat Dates · 20 g".
+- **When:** the prompt comes once behind ≥ 0.8 × the next dose.
+- **Logging:** a dose logged with LAP is taken off what's left.
+- **Out of carbs:** when nothing is left and behind ≥ `dose`, one alert "Out of carbs · n g behind".
+- **Between prompts** the field shows the next dose, kJ (or time) to it, an ETA from the last 600 samples' average (once there are 120), and the carbs left.
+- A plan's supplies replace the rider file's. With no supplies anywhere, the field falls back to chunks.
+
+**Without supplies: chunks.** A prompt "Eat g g" every `kj` kJ (or every `s` ticks) since the last one was logged.
 
 ### `drink`: fluids
 
-`s=1200`: a prompt every `s` ticks.
+`s=1200`: a plain-water prompt every `s` ticks. Optional; carbs in a drink belong in `fuel` supplies.
 
 ### `band`: how firmly bands are enforced
 
@@ -169,8 +180,9 @@ DP1 Saturday endurance 160 km
 P ftp=190 lt1=140 ring=30 cog=34 wheel=2155 minrpm=60
 R ceil flat=145 climb=160 long=155 pitch=175
 R vi max=1.2
-R fuel g=30 kj=180
-R drink s=1200
+R fuel g=30 kj=180 dose=15
+F l 130 1000 2 Carb mix
+F s 20 4 Dates
 B 72800 0 0 f
 B 7200 150 160 c w Sally Gap
 E t5400 T Check bottles

@@ -64,6 +64,10 @@
         "min_cadence_rpm": {
           "type": "number",
           "description": "The cadence you won't go below. In the lowest gear at or under this (+5), you're gear-limited: no ceiling alerts. Default 60."
+        },
+        "gulp_ml": {
+          "type": "number",
+          "description": "One gulp, ml: drink prompts are counted in gulps. Default 20. Measure it: weigh a bottle, take 10 gulps, weigh again, divide by 10."
         }
       }
     },
@@ -266,6 +270,10 @@
                   "type": "number",
                   "description": "Prompt every this many seconds (instead of kJ)."
                 },
+                "sip_g": {
+                  "type": "number",
+                  "description": "Carbs per drink prompt, g. Default 15."
+                },
                 "acknowledge": {
                   "enum": [
                     "lap",
@@ -369,6 +377,40 @@
               "const": true
             }
           ]
+        }
+      }
+    },
+    "carrying": {
+      "type": "array",
+      "description": "What you carry to eat and drink. With this, fueling prompts name what to take next (drink carbs or a food) and pace it from your work. Drinks: { name, carbs_g_per_l, ml, count }. Food: { name, carbs_g, count }.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Shown in the prompt, e.g. Dates."
+          },
+          "carbs_g": {
+            "type": "number",
+            "description": "Carbs in one piece of food, g."
+          },
+          "carbs_g_per_l": {
+            "type": "number",
+            "description": "Carbs per litre of a drink mix, g."
+          },
+          "ml": {
+            "type": "number",
+            "description": "Volume of one bottle, ml."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many (pieces or bottles). Default 1."
+          }
         }
       }
     },

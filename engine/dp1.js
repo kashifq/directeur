@@ -41,7 +41,7 @@ function kv(tokens) {
  * @returns {{ok: boolean, plan: object, errors: string[], warnings: string[]}}
  */
 export function parseDP1(text) {
-  const plan = { name: "", anchor: "time", len: null, params: {}, bands: [], events: [], rules: {} };
+  const plan = { name: "", anchor: "time", len: null, params: {}, bands: [], events: [], rules: {}, supplies: [] };
   const errors = [], warnings = [];
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   let header = false, ended = false, cursor = 0, charOffset = 0;
@@ -105,6 +105,17 @@ export function parseDP1(text) {
         plan.events.push({ at, unit, type, text });
         break;
       }
+      case "F": {
+        // What you carry: "F l 130 1000 2 Carb mix" (drink: g per litre, ml per bottle, bottles)
+        //                 "F s 20 4 Dates"          (food: g per piece, pieces)
+        const liquid = tok[1] === "l";
+        if (tok[1] !== "l" && tok[1] !== "s") { errors.push(`${where}: supply needs F l <g/L> <ml> <count> <name> or F s <g> <count> <name>`); break; }
+        const nums = tok.slice(2, liquid ? 5 : 4).map(num);
+        const name = raw.trim().replace(liquid ? /^F(\s+\S+){4}\s*/ : /^F(\s+\S+){3}\s*/, "");
+        if (nums.some((v) => !(v > 0)) || !name || name === raw.trim()) { errors.push(`${where}: supply needs positive numbers and a name`); break; }
+        plan.supplies.push(liquid ? { kind: "l", gpl: nums[0], ml: nums[1], count: nums[2], name } : { kind: "s", g: nums[0], count: nums[1], name });
+        break;
+      }
       case "R": {
         const kind = tok[1];
         const o = kv(tok.slice(2));
@@ -162,6 +173,8 @@ export function mergePlans(rider, plan) {
       : { anchor: rider.anchor, len: rider.len ?? plan.len, bands: rider.bands }),
     params: { ...rider.params, ...plan.params },
     rules,
+    // What you carry: the plan's list if it has one, else the rider file's.
+    supplies: plan.supplies.length ? plan.supplies : rider.supplies ?? [],
     events: [...rider.events, ...plan.events].sort((a, b) => a.at - b.at),
   };
 }

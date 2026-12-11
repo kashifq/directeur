@@ -141,7 +141,10 @@ function renderStats() {
   if (state.mode === "replay") rows.push(["VI (TrainingPeaks)", r(s.tpVI, 2)]);
   rows.push(
     ["Ceiling alerts", s.ceilAlerts], ["Band alerts", s.bandAlerts], ["HTFU nudges", s.htfu],
-    ["Fuel prompts", `${s.fuelPrompts} · ${s.carbsG} g · ${r(s.carbsG / (s.seconds / 3600))} g/h`], ["Drink prompts", s.drinkPrompts],
+    ["Fuel prompts", `${s.fuelPrompts} · ${s.carbsG} g · ${r(s.carbsG / (s.seconds / 3600))} g/h`],
+    ...(s.carriedG != null ? [["Carbs carried / left", `${s.carriedG} g / ${s.leftG} g`]] : []),
+    ...(s.outOfCarbsAt ? [["Out of carbs at", `${fmtHM(s.outOfCarbsAt)} · ${(samples[s.outOfCarbsAt - 1].dist / 1000).toFixed(1)} km`]] : []),
+    ...(s.drinkPrompts ? [["Drink prompts", s.drinkPrompts]] : []),
     ["Gear-limited", fmtHM(result.frames.filter((f) => f.gearLimited).length)],
   );
   if (state.mode === "route") {
@@ -258,7 +261,17 @@ function renderRoute() {
     if (w && b.d1 > b.d0) { b.feas = bandFeasibility(r, plan, { ...b, ...w }); b.note = describeFeasibility(b.feas, w); }
   }
   const bad = bands.filter((b) => b.feas && b.feas.verdict !== "ok");
-  msg($("planMsg"), state.planMsg[0] + bad.map((b) => `\n⚠ band km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}${b.label ? ` (${b.label})` : ""}: ${b.note}`).join(""), bad.length ? "warn" : state.planMsg[1]);
+  // Fuel check: what's carried against what this ride needs at the target rate. Reports only.
+  const st = result.stats, fc = plan.rules.fuel;
+  let fuelNote = "";
+  if (st.carriedG != null && fc) {
+    const need = Math.round(fc.kj ? (fc.g / fc.kj) * st.kj : (fc.g / (fc.s ?? 3600)) * st.seconds);
+    fuelNote = st.outOfCarbsAt
+      ? `\n⚠ fuel: this ride needs ~${need} g at your target; you're carrying ${st.carriedG} g. You'd run out at ~km ${(samples[st.outOfCarbsAt - 1].dist / 1000).toFixed(0)} (${fmtHM(st.outOfCarbsAt)} in).`
+      : `\n✓ fuel: this ride needs ~${need} g at your target; you're carrying ${st.carriedG} g.`;
+  }
+  const warn = bad.length || st.outOfCarbsAt;
+  msg($("planMsg"), state.planMsg[0] + bad.map((b) => `\n⚠ band km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}${b.label ? ` (${b.label})` : ""}: ${b.note}`).join("") + fuelNote, warn ? "warn" : state.planMsg[1]);
   for (const b of bands) {
     const i0 = indexAt(r, b.d0), i1 = indexAt(r, b.d1);
     L.polyline(r.lat.slice(i0, i1 + 2).map((la, k) => [la, r.lon[i0 + k]]), { color: b.feas?.verdict === "no" ? "#d62828" : b.feas?.verdict === "hard" ? "#e08a00" : "#7b3fbf", weight: 12, opacity: 0.3 })

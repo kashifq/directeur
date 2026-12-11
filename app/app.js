@@ -6,6 +6,7 @@ import { compileYaml, jsonSchema } from "../engine/source.js";
 import { runPlan } from "../engine/engine.js";
 import { loadRide, isGzip } from "../engine/ride.js";
 import { parseGpx, buildRoute, routeFromSamples, virtualRide, pointAt, gradeAt, indexAt, bandFeasibility, describeFeasibility } from "../engine/route.js";
+import jsyaml from "js-yaml";
 import { createYamlEditor } from "./editor.js";
 import { loadPlans, savePlans, forgetLocal, onOtherTabChange } from "./plans.js";
 import { drawScreen, SCREEN_W, SCREEN_H } from "./screen.js";
@@ -75,8 +76,10 @@ async function loadPlanCode({ fromRepo = false } = {}) {
   }
 }
 
+let resetT = null;
 onOtherTabChange(code, (which, text) => {
-  if (text == null || editors[which].text === text) return;
+  if (text == null) { clearTimeout(resetT); resetT = setTimeout(() => loadPlanCode({ fromRepo: true }), 50); return; } // reset in another tab
+  if (editors[which].text === text) return;
   loading = true;
   editors[which].text = text;
   loading = false;
@@ -93,7 +96,8 @@ function runAll() {
   const rp = parseDP1(r.text), pp = parseDP1(p.text);
   const warns = [...rp.warnings, ...pp.warnings];
   state.plan = mergePlans(rp.plan, pp.plan);
-  msg($("planMsg"), warns.length ? warns.join("\n") : `✓ ${state.plan.name}: ${Object.keys(state.plan.rules).join(", ")}${state.plan.bands.some((b) => b.flag !== "f") ? ", bands" : ""}${state.plan.events.length ? `, ${state.plan.events.length} events` : ""}`, warns.length ? "warn" : "ok");
+  state.planMsg = [warns.length ? warns.join("\n") : `✓ ${state.plan.name}: ${Object.keys(state.plan.rules).join(", ")}${state.plan.bands.some((b) => b.flag !== "f") ? ", bands" : ""}${state.plan.events.length ? `, ${state.plan.events.length} events` : ""}`, warns.length ? "warn" : "ok"];
+  msg($("planMsg"), ...state.planMsg);
 
   if (state.route) {
     const samples = virtualRide(state.route, state.plan);
@@ -203,6 +207,14 @@ const map = L.map("map");
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap contributors" }).addTo(map);
 const routeUi = { layers: null, profile: null, marker: L.circleMarker([0, 0], { radius: 6, color: "#1d6fd1", weight: 2, fillColor: "#fff", fillOpacity: 1 }), drag: null, fitted: null };
 
+const UNIT = { w: "W", hr: "bpm", pcp: "% FTP" };
+/** A band's range in watts, for the terrain check: % FTP converts, heart rate can't. */
+function bandWatts(b) {
+  if (b.metric === "hr") return null;
+  if (b.metric === "pcp") { const ftp = state.plan.params.ftp ?? state.plan.params.cp; return ftp ? { lo: Math.round((b.lo * ftp) / 100), hi: Math.round((b.hi * ftp) / 100) } : null; }
+  return { lo: b.lo, hi: b.hi };
+}
+
 /** Index into the route-mode virtual ride at distance d. */
 function tickAt(d) {
   const s = state.run.route.samples;
@@ -212,7 +224,7 @@ function tickAt(d) {
 }
 const distOfTime = (t) => state.run.route.samples[Math.min(state.run.route.samples.length - 1, Math.max(0, Math.round(t) - 1))].dist;
 function kindAt(d) {
-  if (gradeAt(state.route, d) <= -3) return "down";
+  if (gradeAt(state.route, d) <= (state.plan.rules.vi?.desc ?? -2)) return "down";
   return state.run.route.result.frames[tickAt(d)]?.terrain?.kind ?? "flat";
 }
 
@@ -239,19 +251,18 @@ function renderRoute() {
   const plan = state.plan, { result, samples } = state.run.route;
   const byTime = plan.anchor === "time";
   const bands = plan.bands.filter((b) => b.flag !== "f").map((b) => ({
-    d0: byTime ? distOfTime(b.from) : b.from, d1: byTime ? distOfTime(b.to) : b.to, lo: b.lo, hi: b.hi, label: b.label,
+    d0: byTime ? distOfTime(b.from) : b.from, d1: byTime ? distOfTime(b.to) : b.to, lo: b.lo, hi: b.hi, label: b.label, metric: b.metric,
   }));
-  for (const b of bands) if (b.d1 > b.d0) { b.feas = bandFeasibility(r, plan, b); b.note = describeFeasibility(b.feas, b); }
-  const bad = bands.filter((b) => b.feas && b.feas.verdict !== "ok");
-  if (bad.length) {
-    const m = $("planMsg");
-    m.textContent += "\n" + bad.map((b) => `⚠ band km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}${b.label ? ` (${b.label})` : ""}: ${b.note}`).join("\n");
-    m.className = "msg warn";
+  for (const b of bands) {
+    const w = bandWatts(b);
+    if (w && b.d1 > b.d0) { b.feas = bandFeasibility(r, plan, { ...b, ...w }); b.note = describeFeasibility(b.feas, w); }
   }
+  const bad = bands.filter((b) => b.feas && b.feas.verdict !== "ok");
+  msg($("planMsg"), state.planMsg[0] + bad.map((b) => `\n⚠ band km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}${b.label ? ` (${b.label})` : ""}: ${b.note}`).join(""), bad.length ? "warn" : state.planMsg[1]);
   for (const b of bands) {
     const i0 = indexAt(r, b.d0), i1 = indexAt(r, b.d1);
     L.polyline(r.lat.slice(i0, i1 + 2).map((la, k) => [la, r.lon[i0 + k]]), { color: b.feas?.verdict === "no" ? "#d62828" : b.feas?.verdict === "hard" ? "#e08a00" : "#7b3fbf", weight: 12, opacity: 0.3 })
-      .bindTooltip(`${b.label ? b.label + " · " : ""}${b.lo}–${b.hi} W · km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}<br>${b.note ?? ""}`).addTo(routeUi.layers);
+      .bindTooltip(`${b.label ? escapeHtml(b.label) + " · " : ""}${b.lo}–${b.hi} ${UNIT[b.metric] ?? "W"} · km ${(b.d0 / 1000).toFixed(1)}–${(b.d1 / 1000).toFixed(1)}${b.note ? "<br>" + escapeHtml(b.note) : ""}`).addTo(routeUi.layers);
   }
   const events = plan.events.map((e) => ({ d: e.unit === "t" ? distOfTime(e.at) : e.at, type: EVENT_TYPE[e.type], text: e.text, time: e.unit === "t" }));
   for (const e of events) {
@@ -263,7 +274,7 @@ function renderRoute() {
   for (const p of prompts.filter((x) => x.kind === "fuel" || x.kind === "drink")) {
     const pt = pointAt(r, p.d);
     L.circleMarker([pt.lat, pt.lon], { radius: 4, color: p.kind === "fuel" ? "#e08a00" : "#1d6fd1", fillOpacity: 1, weight: 1 })
-      .bindTooltip(`${(p.d / 1000).toFixed(1)} km · ${fmtHM(p.a.t)} · ${p.a.title}`).addTo(routeUi.layers);
+      .bindTooltip(`${(p.d / 1000).toFixed(1)} km · ${fmtHM(p.a.t)} · ${escapeHtml(p.a.title)}`).addTo(routeUi.layers);
   }
   routeUi.marker.addTo(routeUi.layers);
   routeUi.bands = bands;
@@ -288,7 +299,7 @@ function tipText(d) {
   const f = state.run.route.result.frames[tickAt(d)];
   const k = kindAt(d);
   const parts = [`${(d / 1000).toFixed(1)} km · ${Math.round(pointAt(state.route, d).alt)} m · ${gradeAt(state.route, d).toFixed(1)}%`, `${TERRAIN_LABEL[k]}${f?.terrain && k !== "down" ? ` · ceiling ${f.terrain.w} W` : ""}`];
-  if (f?.band) parts.push(`band ${f.band.label ? f.band.label + " " : ""}${f.band.lo}–${f.band.hi} W`);
+  if (f?.band) parts.push(`band ${f.band.label ? escapeHtml(f.band.label) + " " : ""}${f.band.lo}–${f.band.hi} ${UNIT[f.band.metric] ?? "W"}`);
   const hb = routeUi.bands?.find((b) => d >= b.d0 && d < b.d1 && b.feas && b.feas.verdict !== "ok");
   if (hb) parts.push(`<span style="color:#ffb3b3">⚠ ${hb.feas.verdict === "no" ? "too variable for this band" : "hard to hold this band"} (${Math.round(hb.feas.okShare * 100)}% holdable)</span>`);
   if (f) parts.push(`~${fmtHM(f.t)} in · ${f.power} W${f.gearLimited ? " · lowest gear" : ""}`);
@@ -338,7 +349,9 @@ $("addDlg").addEventListener("close", () => {
   if ($("addDlg").returnValue !== "ok") return;
   const text = $("addText").value.trim();
   if (!text) return;
-  editors.plan.text = insertListItem(editors.plan.text, "events", `{ at_km: ${Number($("addKm").value).toFixed(1)}, type: ${$("addType").value}, text: ${JSON.stringify(text)} }`);
+  const t2 = insertListItem(editors.plan.text, "events", `{ at_km: ${Number($("addKm").value).toFixed(1)}, type: ${$("addType").value}, text: ${JSON.stringify(text)} }`);
+  if (t2 == null) return;
+  editors.plan.text = t2;
   selectTab("plan");
 });
 
@@ -377,25 +390,52 @@ $("bandDlg").addEventListener("close", () => {
   const lo = Number($("bandLow").value), hi = Number($("bandHigh").value);
   if (!(to > from) || !(hi >= lo)) return;
   const label = $("bandLabel").value.trim();
-  let text = insertListItem(editors.plan.text, "bands", `{ from_km: ${from}, to_km: ${to}, low: ${lo}, high: ${hi}, type: ${$("bandType").value}${label ? `, label: ${JSON.stringify(label)}` : ""} }`);
+  const before = editors.plan.text;
+  if (state.plan.anchor === "time" && state.plan.bands.some((b) => b.flag !== "f")) {
+    msg($("planMsg"), "✗ This plan's bands are placed by time; a band placed along the route can't be added to it. Add it by hand with from_min/to_min, or remove the time bands first.", "err");
+    return;
+  }
+  let text = insertListItem(before, "bands", `{ from_km: ${from}, to_km: ${to}, low: ${lo}, high: ${hi}, type: ${$("bandType").value}${label ? `, label: ${JSON.stringify(label)}` : ""} }`);
   // Placed bands are by distance along the course: switch a time plan over (events keep their own positions).
-  if (/^anchor:\s*time\b/m.test(text)) text = text.replace(/^anchor:\s*time\b.*$/m, "anchor: course   # bands are placed along the route");
-  else if (!/^anchor:/m.test(text)) text = text.replace(/^(name:.*)$/m, "$1\nanchor: course");
+  if (text == null) return;
+  const anchorRe = /^anchor:[ \t]*["']?time["']?([ \t].*)?$/m;
+  if (anchorRe.test(text)) text = text.replace(anchorRe, "anchor: course   # bands are placed along the route");
+  else if (!/^anchor:/m.test(text)) text = /^name:.*$/m.test(text) ? text.replace(/^(name:.*)$/m, "$1\nanchor: course") : `anchor: course\n${text}`;
   editors.plan.text = text;
   selectTab("plan");
 });
 
-/** Append "  - <item>" to a top-level list (events, bands), keeping everything else (comments included). */
+/**
+ * Add "- <item>" to a top-level block list (events, bands), keeping everything else (comments included).
+ * Matches the existing items' indentation. Refuses (returns null, with a message) when the list is
+ * written in flow style or the result wouldn't parse to the same document plus one item.
+ */
 function insertListItem(text, key, item) {
+  const fail = (why) => { msg($("planMsg"), `✗ Couldn't add to ${key}: ${why}. Add it by hand: - ${item}`, "err"); return null; };
+  let doc;
+  try { doc = jsyaml.load(text) ?? {}; } catch { return fail("the YAML doesn't parse"); }
   const lines = text.replace(/\s+$/, "").split("\n");
-  const i = lines.findIndex((l) => new RegExp(`^${key}:\\s*(\\[\\s*\\])?\\s*(#.*)?$`).test(l));
-  if (i < 0) return lines.join("\n") + `\n${key}:\n  - ${item}\n`;
-  lines[i] = `${key}:`;
-  let j = i + 1;
-  while (j < lines.length && (/^\s/.test(lines[j]) || lines[j].startsWith("-") || lines[j].trim() === "")) j++;
-  while (j > i + 1 && lines[j - 1].trim() === "") j--;
-  lines.splice(j, 0, `  - ${item}`);
-  return lines.join("\n") + "\n";
+  const i = lines.findIndex((l) => new RegExp(`^${key}:(\\s|$)`).test(l));
+  let out;
+  if (i < 0) out = lines.join("\n") + `\n${key}:\n  - ${item}\n`;
+  else {
+    const rest = lines[i].slice(key.length + 1).replace(/#.*$/, "").trim();
+    if (rest && rest !== "[]") return fail("it's written in [flow, style]");
+    lines[i] = `${key}:` + (lines[i].match(/\s#.*$/)?.[0] ?? "");
+    let j = i + 1, indent = null;
+    while (j < lines.length && (/^\s/.test(lines[j]) || lines[j].startsWith("-") || lines[j].trim() === "")) {
+      if (indent == null) indent = lines[j].match(/^(\s*)- /)?.[1] ?? null;
+      j++;
+    }
+    while (j > i + 1 && lines[j - 1].trim() === "") j--;
+    lines.splice(j, 0, `${indent ?? "  "}- ${item}`);
+    out = lines.join("\n") + "\n";
+  }
+  try {
+    const after = jsyaml.load(out);
+    if ((after?.[key]?.length ?? 0) !== (doc[key]?.length ?? 0) + 1) return fail("the list's layout is unusual");
+  } catch { return fail("the result wouldn't parse"); }
+  return out;
 }
 
 async function loadRouteBytes(bytes, label) {
@@ -430,6 +470,7 @@ window.addEventListener("mouseup", () => { scrubbing = false; });
 async function loadRideBytes(bytes, label) {
   try {
     const { samples, session } = await loadRide(bytes, gunzip);
+    if (!samples || samples.length < 60) throw new Error("less than a minute of riding in it");
     state.ride = { samples, session, label };
     state.idx.replay = 0;
     msg($("rideMsg"), `${label}: ${fmtClock(samples.length)} moving, ${(samples.at(-1).dist / 1000).toFixed(1)} km`, "ok");

@@ -7,6 +7,7 @@ const DEFAULTS = {
   ceil: { grade: 2, longs: 300, pitchg: 8, pitchs: 120, avg: 30, tol: 5, cool: 60, repeat: 180 },
   fuel: { g: 30, ack: "lap", remind: 300 },
   drink: { s: 1200 },
+  band: { tol: 5, tolx: 2, settle: 30, sustain: 15, hicool: 60, hirepeat: 180, locool: 120, lorepeat: 300, desc: 1 },
 };
 
 const MAX_W = 1500;
@@ -69,6 +70,7 @@ export class Engine {
     this.gearLimitedAt = -Infinity;
     this.fuel = ruleCfg(plan, "fuel");
     this.drink = ruleCfg(plan, "drink");
+    this.band = { ...DEFAULTS.band, ...(plan.rules.band ?? {}) }; // band alerts: always on when there are bands
 
     this.t = 0;
     // Two power histories:
@@ -197,7 +199,7 @@ export class Engine {
       frame.htfuNow = this.coastRun >= c.nudge;
       if (frame.htfuNow && this.cooled("htfu", t, c.nudgecool)) {
         this.htfu++;
-        this.alert(alerts, "htfu", "warn", "HTFU!", "Coasting on the flat. Pedal.");
+        this.alert(alerts, "htfu", "warn", "HTFU!", `Under ${c.coast} W for ${this.coastRun} s at ${Math.round(speed * 3.6)} km/h. Pedal.`);
       }
       frame.htfu = this.htfu;
     }
@@ -304,9 +306,10 @@ export class Engine {
   evalBands(frame, alerts, s) {
     const bands = this.plan.bands, t = this.t, pos = frame.pos;
     const prevIdx = this.bandIdx;
-    while (this.bandIdx < bands.length - 1 && pos >= bands[this.bandIdx].to) this.bandIdx++;
+    // A band covers (from, to]: pos is the position after this tick (the first tick is t = 1).
+    while (this.bandIdx < bands.length - 1 && pos > bands[this.bandIdx].to) this.bandIdx++;
     const b = bands[this.bandIdx];
-    const inBand = pos >= b.from && pos < b.to && b.flag !== "f";
+    const inBand = pos > b.from && pos <= b.to && b.flag !== "f";
     const unitLen = (len) => (this.plan.anchor === "time" ? `${Math.round(len / 60)} min` : `${(len / 1000).toFixed(1)} km`);
     const unitW = (m) => (m === "hr" ? "bpm" : m === "pcp" ? "% FTP" : "W");
     if (inBand) {
@@ -317,19 +320,21 @@ export class Engine {
         this.alert(alerts, "band", "info", b.label || { s: "Steady", c: "Climb", h: "Hard", r: "Recover" }[b.flag], `${b.lo}–${b.hi} ${unitW(b.metric)} for ${unitLen(b.to - b.from)}`);
       }
       // 30 s power (or HR) against the band; no out-of-band alerts in the first 30 s (the average is still catching up).
-      const v = b.metric === "hr" ? s.hr : b.metric === "pcp" ? (frame.p30 / (this.ftp || 1)) * 100 : frame.p30;
+      const v = b.metric === "hr" ? s.hr : b.metric === "pcp" ? (this.ftp ? (frame.p30 / this.ftp) * 100 : null) : frame.p30;
       frame.bandState = v == null || frame.powerMissing ? null : v < b.lo ? "under" : v > b.hi ? (frame.gearLimited ? "in" : "over") : "in";
       if (frame.bandState === "in") this.bandArmed = true;
-      const settled = t - this.bandEnteredAt >= 30, tol = b.metric === "w" ? 5 : 2;
-      // Only a sustained miss counts: 15 s in a row beyond the leeway on the same side.
-      const side = v == null || frame.powerMissing ? 0 : v > b.hi + tol && !frame.gearLimited ? 1 : v < b.lo - tol && !frame.htfuNow && frame.grade > (this.vi ?? DEFAULTS.vi).desc ? -1 : 0;
+      const bc = this.band, settled = t - this.bandEnteredAt >= bc.settle, tol = b.metric === "w" ? bc.tol : bc.tolx;
+      // Only a sustained miss counts: `sustain` s in a row beyond the leeway on the same side.
+      // Never "above" when gear-limited; never "below" while HTFU is showing, or downhill (unless desc=0).
+      const downhill = frame.grade <= (this.vi ?? DEFAULTS.vi).desc;
+      const side = v == null || frame.powerMissing ? 0 : v > b.hi + tol && !frame.gearLimited ? 1 : v < b.lo - tol && !frame.htfuNow && !(bc.desc && downhill) ? -1 : 0;
       this.bandOut = side !== 0 && side === this.bandSide ? this.bandOut + 1 : side !== 0 ? 1 : 0;
       this.bandSide = side;
-      if (settled && this.bandOut >= 15) {
-        if (side === 1 && (this.bandArmed ? this.cooled("bandhi", t, 60) : this.cooled("bandhi", t, 180))) {
+      if (settled && this.bandOut >= bc.sustain) {
+        if (side === 1 && this.cooled("bandhi", t, this.bandArmed ? bc.hicool : bc.hirepeat)) {
           this.bandArmed = false;
           this.alert(alerts, "bandhi", "warn", `Above ${b.hi} ${unitW(b.metric)}`, `${b.label ? b.label + " · " : ""}${Math.round(v)} now`);
-        } else if (side === -1 && (this.bandArmed ? this.cooled("bandlo", t, 120) : this.cooled("bandlo", t, 300))) {
+        } else if (side === -1 && this.cooled("bandlo", t, this.bandArmed ? bc.locool : bc.lorepeat)) {
           this.bandArmed = false;
           this.alert(alerts, "bandlo", "warn", `Below ${b.lo} ${unitW(b.metric)}`, `${b.label ? b.label + " · " : ""}${Math.round(v)} now`);
         }
@@ -354,7 +359,8 @@ export class Engine {
     // Steep pitch allowance: up to `pitchs` seconds per pitch at `pitchg` % or steeper.
     cl.pitch = cl.on && shortGrade >= c.pitchg ? cl.pitch + 1 : 0;
     const kind = !cl.on ? "flat" : c.pitch && cl.pitch > 0 && cl.pitch <= c.pitchs ? "pitch" : t - cl.start >= c.longs && c.long ? "long" : "climb";
-    const w = c[kind] ?? c.climb ?? c.flat;
+    // long and pitch fall back to the climb ceiling; flat and climb stand alone (no ceiling if unset).
+    const w = kind === "long" || kind === "pitch" ? c[kind] ?? c.climb : c[kind];
     if (w == null) return;
     frame.terrain = { kind, w, grade: g };
     const pa = tailMean(this.p, c.avg);

@@ -65,7 +65,7 @@ events:
   const r = runPlan(plan, samples);
   const at = (k) => r.alerts.filter((a) => a.kind === k);
   assert.equal(at("band")[0].title, "Test climb");
-  assert.equal(at("band")[0].t, 201); // km 1 at 5 m/s
+  assert.equal(at("band")[0].t, 202); // bands cover (from, to]: the first tick past km 1 at 5 m/s
   assert.ok(at("bandlo").length >= 1, "140 W is below 150");
   assert.ok(at("bandhi").some((a) => a.t > 400 && a.t < 600), "200 W is above 160");
   assert.equal(at("event")[0].t, 401);

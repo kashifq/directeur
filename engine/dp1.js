@@ -5,7 +5,7 @@ const ANCHORS = new Set(["course", "dist", "time"]);
 const FLAGS = new Set(["s", "c", "h", "r", "f"]);
 const METRICS = new Set(["w", "hr", "pcp"]);
 const EVENT_TYPES = new Set(["T", "E", "D", "C", "W"]);
-export const KNOWN_RULES = new Set(["vi", "cap", "fuel", "drink", "ceil"]);
+export const KNOWN_RULES = new Set(["vi", "cap", "fuel", "drink", "ceil", "band"]);
 
 // CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF), over UTF-8 bytes.
 export function crc16(bytes) {
@@ -156,10 +156,12 @@ export function mergePlans(rider, plan) {
   }
   return {
     name: plan.name || rider.name,
-    anchor: plan.anchor, len: plan.len ?? rider.len,
+    // Bands are a whole sequence: the plan's if it has any, else the rider file's; the anchor goes with them.
+    ...(plan.bands.length || !rider.bands.length
+      ? { anchor: plan.anchor, len: plan.len ?? rider.len, bands: plan.bands }
+      : { anchor: rider.anchor, len: rider.len ?? plan.len, bands: rider.bands }),
     params: { ...rider.params, ...plan.params },
     rules,
-    bands: [...rider.bands, ...plan.bands],
     events: [...rider.events, ...plan.events].sort((a, b) => a.at - b.at),
   };
 }

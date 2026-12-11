@@ -313,6 +313,62 @@
               "const": true
             }
           ]
+        },
+        "band_alerts": {
+          "description": "How firmly power bands are enforced. Always on when the plan has bands; set keys to change the defaults.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tolerance_w": {
+                  "type": "number",
+                  "description": "Leeway beyond a watts band before it counts as out (W). Default 5."
+                },
+                "tolerance_other": {
+                  "type": "number",
+                  "description": "Leeway for heart-rate (bpm) and % FTP bands. Default 2."
+                },
+                "quiet_after_entry_s": {
+                  "type": "number",
+                  "description": "No out-of-band alerts this long after entering a band, while the 30 s average catches up (s). Default 30."
+                },
+                "outside_for_s": {
+                  "type": "number",
+                  "description": "Seconds in a row outside the band (on the same side) before alerting. Default 15."
+                },
+                "above_alert_every_s": {
+                  "type": "number",
+                  "description": "First 'above' alert at most this often (s). Default 60."
+                },
+                "above_remind_every_s": {
+                  "type": "number",
+                  "description": "While still above, remind this often (s). Default 180."
+                },
+                "below_alert_every_s": {
+                  "type": "number",
+                  "description": "First 'below' alert at most this often (s). Default 120."
+                },
+                "below_remind_every_s": {
+                  "type": "number",
+                  "description": "While still below, remind this often (s). Default 300."
+                },
+                "quiet_downhill": {
+                  "type": "boolean",
+                  "description": "No 'below' alerts on descents (grade at or under variability.downhill_grade_pct). Default true."
+                }
+              }
+            },
+            {
+              "const": "off"
+            },
+            {
+              "const": false
+            },
+            {
+              "const": true
+            }
+          ]
         }
       }
     },

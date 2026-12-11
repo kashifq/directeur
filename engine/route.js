@@ -114,7 +114,6 @@ function physics(plan, { bikeKg = 9, maxDescentKmh = 50 } = {}) {
     mass: (P.kg ?? 75) + bikeKg,
     vMinGear: lowestDev ? (lowestDev * (P.minrpm ?? 60)) / 60 : 0,
     vMax: maxDescentKmh / 3.6,
-    coastG: -3,
   };
 }
 
@@ -171,6 +170,7 @@ export function describeFeasibility(f, { lo, hi }) {
 }
 
 export function virtualRide(route, plan, { bikeKg = 9, maxDescentKmh = 50 } = {}) {
+  const coastG = plan.rules.vi?.desc ?? -2; // same descent grade the engine uses
   const P = plan.params, ceil = plan.rules.ceil ?? {};
   const mass = (P.kg ?? 75) + bikeKg;
   const ftp = P.ftp ?? P.cp ?? 200;
@@ -184,7 +184,7 @@ export function virtualRide(route, plan, { bikeKg = 9, maxDescentKmh = 50 } = {}
   while (d < route.length && samples.length < 7 * 24 * 3600) {
     const g = gradeAt(route, d);
     let power, v, cad = 85;
-    if (g <= -3) { power = 0; v = Math.min(vMax, speedFor(0, g, mass)); cad = 0; }
+    if (g <= coastG) { power = 0; v = Math.min(vMax, speedFor(0, g, mass)); cad = 0; }
     else {
       power = g >= climbG ? climbW : flatW;
       v = speedFor(power, g, mass);

@@ -27,6 +27,14 @@ export const RULES = {
   power_cap: { code: "cap", keys: { max_w: "w", max_hr: "hr", average_s: "avg", alert_every_s: "cool" } },
   fueling: { code: "fuel", keys: { carbs_g: "g", every_kj: "kj", every_s: "s", acknowledge: "ack", remind_every_s: "remind" } },
   drinking: { code: "drink", keys: { every_s: "s" } },
+  band_alerts: {
+    code: "band",
+    keys: {
+      tolerance_w: "tol", tolerance_other: "tolx", quiet_after_entry_s: "settle", outside_for_s: "sustain",
+      above_alert_every_s: "hicool", above_remind_every_s: "hirepeat", below_alert_every_s: "locool", below_remind_every_s: "lorepeat",
+      quiet_downhill: ["desc", (v) => (v ? 1 : 0)],
+    },
+  },
 };
 
 const PARAMS = {
@@ -107,7 +115,8 @@ export function compileSource(src) {
       const m = r.keys[k];
       if (!m) { unknown(errors, `rules.${name}.`, k, Object.keys(r.keys)); continue; }
       const [dk, conv] = Array.isArray(m) ? m : [m, null];
-      if (isNum(v)) kv.push(`${dk}=${fmt(conv ? conv(v) : v)}`);
+      if (typeof v === "boolean" && conv) kv.push(`${dk}=${fmt(conv(v))}`);
+      else if (isNum(v)) kv.push(`${dk}=${fmt(conv ? conv(v) : v)}`);
       else if (typeof v === "string" && /^[a-z]+$/.test(v)) kv.push(`${dk}=${v}`);
       else errors.push(`rules.${name}.${k}: must be a number or a single word`);
     }
@@ -240,6 +249,16 @@ const DOCS = {
   "fueling.carbs_g": "Grams per prompt.", "fueling.every_kj": "Prompt every this many kJ.", "fueling.every_s": "Prompt every this many seconds (instead of kJ).",
   "fueling.acknowledge": "lap: prompt stays until you press LAP. none: prompt and move on.", "fueling.remind_every_s": "Repeat an unacknowledged prompt (s). Default 300.",
   "drinking": "Drink prompts on a timer.", "drinking.every_s": "Prompt every this many seconds.",
+  "band_alerts": "How firmly power bands are enforced. Always on when the plan has bands; set keys to change the defaults.",
+  "band_alerts.tolerance_w": "Leeway beyond a watts band before it counts as out (W). Default 5.",
+  "band_alerts.tolerance_other": "Leeway for heart-rate (bpm) and % FTP bands. Default 2.",
+  "band_alerts.quiet_after_entry_s": "No out-of-band alerts this long after entering a band, while the 30 s average catches up (s). Default 30.",
+  "band_alerts.outside_for_s": "Seconds in a row outside the band (on the same side) before alerting. Default 15.",
+  "band_alerts.above_alert_every_s": "First 'above' alert at most this often (s). Default 60.",
+  "band_alerts.above_remind_every_s": "While still above, remind this often (s). Default 180.",
+  "band_alerts.below_alert_every_s": "First 'below' alert at most this often (s). Default 120.",
+  "band_alerts.below_remind_every_s": "While still below, remind this often (s). Default 300.",
+  "band_alerts.quiet_downhill": "No 'below' alerts on descents (grade at or under variability.downhill_grade_pct). Default true.",
 };
 
 const num = (path) => ({ type: "number", description: DOCS[path] });
@@ -248,7 +267,8 @@ export function jsonSchema() {
   const rules = {};
   for (const [name, r] of Object.entries(RULES)) {
     const props = {};
-    for (const k of Object.keys(r.keys)) props[k] = k === "acknowledge" ? { enum: ["lap", "none"], description: DOCS[`${name}.${k}`] } : num(`${name}.${k}`);
+    for (const k of Object.keys(r.keys)) props[k] = k === "acknowledge" ? { enum: ["lap", "none"], description: DOCS[`${name}.${k}`] }
+      : k === "quiet_downhill" ? { type: "boolean", description: DOCS[`${name}.${k}`] } : num(`${name}.${k}`);
     rules[name] = { description: DOCS[name], oneOf: [{ type: "object", additionalProperties: false, properties: props }, { const: "off" }, { const: false }, { const: true }] };
   }
   return {

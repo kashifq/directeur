@@ -77,3 +77,18 @@ test("power dropouts are excluded from AP/VI but fuel keeps counting", () => {
   assert.equal(r.frames[1100].viState, "nopower");
   assert.equal(r.alerts.find((a) => a.kind === "fuel").t, 1500); // 300 kJ at 200 W, estimated through the gap
 });
+
+test("a time band [0, 600] covers ticks 1..600; ceilings don't fall back to flat; rider bands kept when the plan has none", async () => {
+  const { parseDP1, mergePlans } = await import("../engine/dp1.js");
+  const plan = parseDP1("DP1 t\n@ time\nB 600 100 200 s w\nB 600 300 400 h w\nEND\n").plan;
+  const samples = Array.from({ length: 1200 }, (_, i) => ({ dist: i * 5, power: 150, hr: 120, alt: 100 }));
+  const r = runPlan(plan, samples);
+  assert.equal(r.frames[599].band.lo, 100);  // t = 600
+  assert.equal(r.frames[600].band.lo, 300);  // t = 601
+  const onlyClimb = parseDP1("DP1 c\nR ceil climb=160\nEND\n").plan;
+  const flat = runPlan(onlyClimb, Array.from({ length: 120 }, (_, i) => ({ dist: i * 8, power: 250, hr: 120, alt: 100 })));
+  assert.equal(flat.frames.at(-1).terrain, undefined, "no flat ceiling set");
+  const rider = parseDP1("DP1 r\n@ dist\nB 600 100 200\nEND\n").plan, p = parseDP1("DP1 p\nEND\n").plan;
+  const m = mergePlans(rider, p);
+  assert.equal(m.anchor, "dist"); assert.equal(m.bands.length, 1);
+});

@@ -1,51 +1,179 @@
 # DP1: Directeur Plan format, version 1 (draft)
 
 A DP1 file is a plain-text ride plan that the Directeur Connect IQ field fetches and runs.
-Planners of any kind write it: the terrain pacer, the JS planner, a hand-written file, Claude.
+Planners of any kind write it: the YAML compiler (`engine/source.js`), a hand-written file, Claude.
 The field only *executes* a plan. It never has to know how the plan was made.
 
-Status: **draft**. Every field below can still change until the first ride on the device.
+The reference implementation is `engine/engine.js`. Where this document and the engine disagree, one of
+them has a bug; the tests in `test/` pin the behaviour. Every value below can still change until the
+first ride on the device.
 
 ## Transport
 
-- Served as `text/plain` over HTTPS, at `<base>/p/<code>/current.txt`
+- Served as `text/plain` over HTTPS, at `<base>/p/<code>/rider.txt` (the rider file) and `<base>/p/<code>/current.txt` (today's plan).
 - Should stay under about 8 KB on the Edge 1040 until the memory limits are measured. Not yet confirmed.
-- UTF-8, `\n` line endings, one record per line
-- A line starting with `#` is a comment (a `#` elsewhere is ordinary text); blank lines are ignored
+- UTF-8, `\n` line endings, one record per line.
+- A line starting with `#` is a comment (a `#` elsewhere is ordinary text); blank lines are ignored.
+- Unknown record types and unknown rule kinds are ignored with a warning, so newer plans still load.
 
 ## Records
 
 | Record | Syntax | Meaning |
 |---|---|---|
 | Header | `DP1 <name...>` | Must be the first line. The field rejects any other version. |
-| Anchor | `@ <course\|dist\|time> [len=<m>]` | What bands are positioned against: course distance (from `distanceToDestination`), elapsed distance, or elapsed time in seconds. |
-| Params | `P key=value ...` | Rider model used by the rules: `cp`, `wp` (W′ in J), `hrmax`, `lt1`, and so on. |
-| Band | `B <span> <lo> <hi> [flag] [metric] [label...]` | Target range over the next `<span>` metres (or seconds when the anchor is time). Each band starts where the previous one ended; a gap is a free band (`B <span> 0 0 f`). `metric` is `w` (the default), `hr` or `pcp` (% FTP). `flag` is one of `s`teady, `c`limb, `h`ard, `r`ecover, `f`ree. A label (needs flag and metric written out) is announced when you reach the band. The field shows the band, the next band coming up, and alerts when 30 s power is above or below it (5 W leeway; not when gear-limited). |
-| Event | `E <d\|t><at> <type> <text...>` | One-off alert. Each event has its own position: `d38200` = metres along the course (elapsed distance if no course is loaded), `t6300` = seconds of moving time. A bare number follows the plan's anchor. `type` is one of `T`ext, `E`at, `D`rink, `C`ontrol, `W`ater/shop. |
-| Rule | `R <kind> key=value ...` | Turns on a rule built into the field, with these parameters. See below. |
-| End | `END [crc16-hex]` | Must be the last line, so a missing END means the fetch was cut off. The CRC-16/CCITT-FALSE checksum of every byte before this line is optional: planners should add it, hand-written plans can leave it out (or write `0000`). |
+| Anchor | `@ <time\|dist\|course> [len=<m>]` | What **bands** are positioned against (events carry their own unit). Default `time`. See *Time, ticks and positions*. |
+| Params | `P key=value ...` | Rider model. See *Params*. Several `P` lines merge. |
+| Band | `B <span> <lo> <hi> [flag [metric [label...]]]` | A target range over the next `<span>` metres (seconds when the anchor is `time`). See *Bands*. |
+| Event | `E [d\|t]<at> <type> <text...>` | A one-off alert. See *Events*. |
+| Rule | `R <kind> [key=value ...]` | Turns on a rule built into the field. See *Rules*. `R <kind> off=1` turns off a rule the rider file turns on. |
+| End | `END [crc16-hex]` | Must be the last line, so a missing END means the fetch was cut off. The CRC-16/CCITT-FALSE of every byte before this line is optional: planners should add it, hand-written plans can leave it out (or write `0000`). |
+
+## Time, ticks and positions
+
+- The field runs once per second of **timer time**. Paused time (Auto Pause, a stopped timer) is not ticked.
+  Tick `t` is the number of timer seconds so far; the first tick is `t = 1`.
+  The simulator feeds one sample per recorded second. It fills gaps of up to 10 s and drops longer ones.
+- **Time position** = `t`.
+- **Distance position** = elapsed distance in metres (Activity `elapsedDistance`).
+- **Course position**: with a course loaded, metres along the course = course length − `distanceToDestination`.
+  The course length is `len=` from the anchor if given. Otherwise it is `distanceToDestination` at the first tick
+  plus the elapsed distance at that tick. With no course loaded, course position falls back to elapsed distance.
+  The simulator always uses elapsed distance.
+
+## Bands
+
+- Bands are a sequence. Each band starts where the previous one ended; the first starts at 0. A gap is a free band, `B <span> 0 0 f`.
+- A band covers the positions `from < pos ≤ to`, so it starts on the first tick past `from`.
+- `flag`: `s`teady, `c`limb, `h`ard, `r`ecover, `f`ree (free = no target). Default `s`.
+- `metric`: `w` (watts, the default), `hr` (bpm) or `pcp` (% of `ftp`, or of `cp` if there's no `ftp`). With neither set, a `pcp` band has no value and never alerts.
+- `label`: the rest of the line. `flag` and `metric` must be written out before it. Shown when you reach the band.
+- **What the field does in a band** (the settings are in the `band` rule below):
+  - **On entering:** an alert titled with the label (or the flag's name), for example "150–160 W for 2.3 km" (minutes for time bands).
+  - **On screen:** the band, the distance or time left, and whether to ease off or lift.
+  - **What it measures:** the 30-sample power average (see *Averages*), or the current HR for `hr` bands.
+  - **"Above"** when that value is more than `tol` (watts) or `tolx` (hr, % FTP) over `hi` for `sustain` ticks in a row. Never while gear-limited.
+  - **"Below"** likewise under `lo`. Never while HTFU is showing, and not downhill if `desc=1`.
+  - **Quiet start:** no out-of-band alerts in the first `settle` seconds after entering.
+  - **Alert timing:** the first alert on each side comes at most every `hicool` / `locool` s. While still out, reminders come every `hirepeat` / `lorepeat` s. Coming back into the band re-arms the first-alert timing.
+  - **Next band:** the next non-free band ahead is shown ("NEXT BAND · in 1.2 km").
+- A rider file's bands are used only when the plan has none. The anchor goes with whichever bands are used.
+
+## Events
+
+- `E d38200 W Café` fires when the course position reaches 38 200 m; `E t6300 E Gel` fires when `t` reaches 6300.
+  A bare number (`E 6300 ...`) uses the plan's anchor: `t` for `time`, `d` otherwise.
+- Fires once, on the first tick where the position is ≥ `at`.
+- `type`: `T` note, `E` eat, `D` drink, `C` control, `W` water/shop.
+- The field shows the soonest pending event. To compare distance and time events, it converts distance using the average speed so far (6 m/s during the first minute).
+- Events from the rider file and the plan are both used.
+
+## Params
+
+| Key | Meaning |
+|---|---|
+| `ftp` | FTP, W. Used for `pcp` bands and as a limit on the VI surge ceiling the field shows. |
+| `cp`, `wp` | Critical power (W) and W′ (J). `cp` stands in for `ftp` if there's no `ftp`. |
+| `lt1`, `hrmax`, `kg` | LT1 (W), max HR, weight (kg). `kg` is for planners (the virtual ride); the field doesn't use it. |
+| `ring`, `cog` | Lowest gear: chainring and cog teeth. With both set, the field can tell when you are gear-limited. |
+| `wheel` | Wheel circumference, mm. Default 2155. |
+| `minrpm` | Minimum cadence you'd ride at, rpm. Default 60. |
+
+**Gear-limited** means all of these hold on a tick:
+- cadence > 20 rpm and speed > 0.5 m/s;
+- metres per crank turn (speed ÷ (cadence/60)) ≤ 1.06 × the lowest gear's (`ring`/`cog` × `wheel`);
+- cadence ≤ `minrpm` + 5.
+
+It stays set for 10 s after the last such tick, to cover the lag of the 30-sample average. While gear-limited, the field never tells you to go easier.
+
+## Averages and measurements
+
+- **Power samples**: one per tick that has a power reading. Ticks without one (dropouts) are not samples. They are left out of AP, NP, VI and the averages, which run over the last N **samples**, not the last N seconds.
+- **AP** = mean of the samples. **NP** = (mean of the 4th power of the 30-sample rolling mean, from the 30th sample on)^¼. **VI** = NP / AP.
+- **Speed** = (distance now − distance 2 ticks ago) / 2. **Deceleration** = (the same speed 3 ticks earlier − speed now) / 3, once 7 ticks are known.
+- **Grade** = rise over run across the last `gwin` metres (30 m by default) for descents and HTFU, and across the last 100 m for climb detection. It is 0 until at least a third of the window has been ridden.
+- **kJ** accumulate each sample's watts / 1000.
 
 ## Rules (v1)
 
-| Kind | Parameters | Behaviour |
-|---|---|---|
-| `vi` | `max=1.2` `win=1200` (s) `spike=30` (s) `warm=600` (s) `cool=60` (s) `coast=10` (W) `desc=-2` (%) `stop=1.5` (m/s) `nudge=8` (s) `nudgecool=120` (s) | Works on the **actionable VI**: NP/AP over seconds where you are moving (speed ≥ `stop`) and not coasting downhill (power < `coast` on a grade ≤ `desc`, measured over the last 100 m). Descents and stops never count against you. Shows that VI for the ride. Works out the live **surge ceiling**: the highest `spike`-second power that keeps the rolling `win` VI at or below `max`, and alerts "Ease off" when you are over it (every `cool` seconds at most). **HTFU**: coasting for `nudge` seconds while moving and not downhill alerts "HTFU!" (every `nudgecool` seconds at most). |
-| `cap` | `w=<W>` and/or `hr=<bpm>` | A hard ceiling with an alert. |
-| `fuel` | `g=<grams>` `kj=<kJ>` or `s=<sec>` `ack=lap` | Carb prompt every `kj` kilojoules (or every `s` seconds). With `ack=lap`, pressing lap logs "ate" and resets the counter. |
-| `drink` | `s=<sec>` | Fluid prompt on a timer. |
+Every key is optional; the default is shown. A rule is on when an `R` line names it (and doesn't set `off=1`).
+The rider file and the plan merge key by key, and the plan wins.
 
-Planned for later: `fade` (ceiling lowered as kJ build up), `wbal` (rescale bands to W′ balance), `drift` (HR versus power decoupling), `buffer` (audax control time buffer).
+### `vi`: actionable variability and HTFU
+
+`max=1.2 win=1200 spike=30 warm=600 cool=60 coast=10 desc=-2 gwin=30 stop=1.5 slow=4.2 brake=0.35 nudge=8 nudgecool=120`
+
+- **Actionable samples:** samples where you're moving (speed ≥ `stop` m/s) and not coasting downhill (power < `coast` W on a grade ≤ `desc` %). Descents and stops never count against you.
+- **Ride VI:** the field shows the ride's actionable VI (NP/AP over the actionable samples).
+- **Surge ceiling** (once there are `warm` actionable samples): the highest steady power for the next `spike` seconds that keeps the VI of the last `win` actionable samples at or below `max`.
+  - Shown only when it's at or below the lowest of `cap w`, the terrain ceiling and `ftp`.
+  - When even riding steady can't bring the window under `max`, no ceiling is shown (the field never says "push harder").
+- **"Ease off"** when the 30-sample average is over the surge ceiling, at most every `cool` s. Not while gear-limited.
+- **HTFU:** "HTFU!" after `nudge` ticks in a row of coasting, at most every `nudgecool` s. A tick counts only when you are:
+  - moving;
+  - not downhill;
+  - not braking (deceleration ≤ `brake` m/s²);
+  - going at least `slow` m/s.
+
+  The number shown is how many HTFU alerts there have been so far this ride.
+
+### `ceil`: terrain ceilings
+
+`flat climb long pitch` (W, no defaults) `grade=2 longs=300 pitchg=8 pitchs=120 avg=30 tol=5 cool=60 repeat=180`
+
+- **Climb** starts when the 100 m grade ≥ `grade` %. It ends after 15 ticks in a row below `grade` − 1 %.
+- **Terrain kind:** off a climb it is `flat`. On a climb it is, in order:
+  - `pitch` for the first `pitchs` ticks at a 30 m grade ≥ `pitchg` % (if `pitch` is set);
+  - `long` once the climb has lasted `longs` s (if `long` is set);
+  - otherwise `climb`.
+- **Which ceiling applies:** `flat` → `flat`; `climb` → `climb`; `long` → `long`, else `climb`; `pitch` → `pitch`, else `climb`. A kind with no value has no ceiling.
+- **Over** means the `avg`-sample average > the ceiling, and not gear-limited.
+  - The screen shows over as soon as you are over; the alert needs > ceiling + `tol`.
+  - The first alert comes at most every `cool` s. While still over, reminders come every `repeat` s.
+  - Getting back to or under the ceiling re-arms the first-alert timing.
+
+### `cap`: hard caps
+
+`w hr` (no defaults) `avg=10 cool=60`
+
+- "Over w W" when the `avg`-sample power average > `w`. "HR over hr" when the average of the last `avg` HR readings > `hr`. Each at most every `cool` s.
+
+### `fuel`: carbs
+
+`g=30 kj s ack=lap remind=300`
+
+- A prompt "Eat g g" every `kj` kJ, or every `s` ticks if `kj` isn't set. During a power dropout, kJ are estimated from the average of the last 600 samples.
+- `ack=lap` (the default):
+  - The prompt stays due until you press LAP, which logs "ate" and restarts the count.
+  - Until then, there's a reminder every `remind` s ("Overdue n min").
+  - A LAP press with nothing due also logs "ate" and restarts the count.
+- `ack=none`: prompt, then restart the count straight away.
+- The field shows the kJ (or time) to the next prompt, and an ETA from the average of the last 600 samples (once there are 120).
+
+### `drink`: fluids
+
+`s=1200`: a prompt every `s` ticks.
+
+### `band`: how firmly bands are enforced
+
+`tol=5 tolx=2 settle=30 sustain=15 hicool=60 hirepeat=180 locool=120 lorepeat=300 desc=1`
+
+Always on when the plan has bands; an `R band` line only changes the defaults. See *Bands*.
+
+Planned for later: `fade` (ceilings lowered as kJ build up), `wbal` (rescale bands to W′ balance), `drift` (HR versus power decoupling), `buffer` (audax control time buffer).
 
 ## Example
 
 ```
 DP1 Saturday endurance 160 km
-@ time
-P cp=285 lt1=200
-R vi max=1.2 win=1200 spike=30
-R cap hr=150
-R fuel g=30 kj=550 ack=lap
+@ course
+P ftp=190 lt1=140 ring=30 cog=34 wheel=2155 minrpm=60
+R ceil flat=145 climb=160 long=155 pitch=175
+R vi max=1.2
+R fuel g=30 kj=180
 R drink s=1200
-E 5400 T Check bottles, top up at next shop
+B 72800 0 0 f
+B 7200 150 160 c w Sally Gap
+E t5400 T Check bottles
+E d61200 W Café, Roundwood
 END 0000
 ```

@@ -97,7 +97,12 @@ export function compileSource(src) {
   if (src.rider) {
     const kv = [];
     for (const [k, v] of Object.entries(src.rider)) {
-      if (!PARAMS[k]) { unknown(errors, "rider.", k, Object.keys(PARAMS)); continue; }
+      if (!PARAMS[k]) {
+        const home = Object.entries(RULES).find(([, r]) => r.keys[k]);
+        if (home) errors.push(`rider.${k}: this goes under rules.${home[0]} now`);
+        else unknown(errors, "rider.", k, Object.keys(PARAMS));
+        continue;
+      }
       if (!isNum(v)) { errors.push(`rider.${k}: must be a number`); continue; }
       kv.push(`${PARAMS[k]}=${fmt(v)}`);
     }

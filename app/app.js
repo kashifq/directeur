@@ -535,7 +535,11 @@ $("modeRoute").addEventListener("click", () => setMode("route"));
 $("modeReplay").addEventListener("click", () => setMode("replay"));
 $("tabRider").addEventListener("click", () => selectTab("rider"));
 $("tabPlan").addEventListener("click", () => selectTab("plan"));
-$("planFetch").addEventListener("click", () => loadPlanCode());
+// A different plan code opens on Enter or when you leave the box.
+let openCode = null;
+const openIfNew = () => { if (code() && code() !== openCode) { openCode = code(); loadPlanCode(); } };
+$("planCode").addEventListener("change", openIfNew);
+$("planCode").addEventListener("keydown", (e) => { if (e.key === "Enter") openIfNew(); });
 $("planReset").addEventListener("click", () => {
   if (!confirm("Discard your edits in this browser and load the published plan?")) return;
   forgetLocal(code());
@@ -563,6 +567,7 @@ window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(rend
 state.mode = location.hash === "#replay" ? "replay" : "route";
 setMode(state.mode);
 drawScreen(screenCtx, null, null, null);
+openCode = code();
 await loadPlanCode();
 $("routeSelect").dispatchEvent(new Event("change"));
 $("rideSelect").dispatchEvent(new Event("change"));

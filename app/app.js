@@ -46,7 +46,7 @@ const schema = jsonSchema();
 const editors = {};
 let loading = false;
 for (const [key, el] of [["rider", "edRider"], ["plan", "edPlan"]])
-  editors[key] = createYamlEditor($(el), { doc: "", schema, compile: compileYaml, onChange: () => { save(); runAll(); } });
+  editors[key] = createYamlEditor($(el), { doc: "", schema, compile: compileYaml, onChange: () => { save(); runSoon(); } });
 
 function selectTab(which) {
   $("tabRider").setAttribute("aria-selected", which === "rider");
@@ -92,6 +92,9 @@ onOtherTabChange(code, (which, text) => {
 });
 
 // ---------- run the engine for both modes ----------
+// Typing: re-run once you pause (both simulations take a moment on long rides).
+let runT = null;
+function runSoon() { clearTimeout(runT); runT = setTimeout(runAll, 350); }
 function runAll() {
   const r = compileYaml(editors.rider.text), p = compileYaml(editors.plan.text);
   const errs = [...r.errors.map((e) => `rider.yaml: ${e}`), ...p.errors.map((e) => `current.yaml: ${e}`)];

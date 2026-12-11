@@ -420,7 +420,12 @@ function renderTimeline() {
   const w = Math.max(400, $("timelineWrap").clientWidth - 30);
   replayUi.timeline = buildTimeline($("timeline"), w, 320, state.run.replay.samples, state.run.replay.result, state.plan.rules.vi?.max ?? 1.2);
 }
-$("timeline").addEventListener("click", (e) => { if (replayUi.timeline) { stop(); show(replayUi.timeline.toIdx(e.clientX - e.target.getBoundingClientRect().left)); } });
+// Click or drag anywhere on the timeline to move the cursor.
+let scrubbing = false;
+const timelineIdx = (e) => replayUi.timeline.toIdx(e.clientX - $("timeline").getBoundingClientRect().left);
+$("timeline").addEventListener("mousedown", (e) => { if (!replayUi.timeline) return; scrubbing = true; stop(); show(timelineIdx(e)); e.preventDefault(); });
+window.addEventListener("mousemove", (e) => { if (scrubbing) show(timelineIdx(e)); });
+window.addEventListener("mouseup", () => { scrubbing = false; });
 
 async function loadRideBytes(bytes, label) {
   try {

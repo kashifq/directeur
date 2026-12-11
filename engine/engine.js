@@ -90,6 +90,8 @@ export class Engine {
     this.bandIdx = 0;
     this.bandEnteredAt = null;
     this.bandArmed = true;
+    this.bandOut = 0;
+    this.bandSide = 0;
     this.pending = plan.events.map((e) => ({ ...e, unit: e.unit ?? (plan.anchor === "time" ? "t" : "d") }));
     this.lastAlert = {};  // kind -> t of last alert
 
@@ -319,11 +321,15 @@ export class Engine {
       frame.bandState = v == null || frame.powerMissing ? null : v < b.lo ? "under" : v > b.hi ? (frame.gearLimited ? "in" : "over") : "in";
       if (frame.bandState === "in") this.bandArmed = true;
       const settled = t - this.bandEnteredAt >= 30, tol = b.metric === "w" ? 5 : 2;
-      if (settled && v != null && !frame.powerMissing) {
-        if (v > b.hi + tol && !frame.gearLimited && (this.bandArmed ? this.cooled("bandhi", t, 60) : this.cooled("bandhi", t, 180))) {
+      // Only a sustained miss counts: 15 s in a row beyond the leeway on the same side.
+      const side = v == null || frame.powerMissing ? 0 : v > b.hi + tol && !frame.gearLimited ? 1 : v < b.lo - tol && !frame.htfuNow && frame.grade > (this.vi ?? DEFAULTS.vi).desc ? -1 : 0;
+      this.bandOut = side !== 0 && side === this.bandSide ? this.bandOut + 1 : side !== 0 ? 1 : 0;
+      this.bandSide = side;
+      if (settled && this.bandOut >= 15) {
+        if (side === 1 && (this.bandArmed ? this.cooled("bandhi", t, 60) : this.cooled("bandhi", t, 180))) {
           this.bandArmed = false;
           this.alert(alerts, "bandhi", "warn", `Above ${b.hi} ${unitW(b.metric)}`, `${b.label ? b.label + " · " : ""}${Math.round(v)} now`);
-        } else if (v < b.lo - tol && !frame.htfuNow && (this.bandArmed ? this.cooled("bandlo", t, 120) : this.cooled("bandlo", t, 300))) {
+        } else if (side === -1 && (this.bandArmed ? this.cooled("bandlo", t, 120) : this.cooled("bandlo", t, 300))) {
           this.bandArmed = false;
           this.alert(alerts, "bandlo", "warn", `Below ${b.lo} ${unitW(b.metric)}`, `${b.label ? b.label + " · " : ""}${Math.round(v)} now`);
         }

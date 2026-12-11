@@ -5,7 +5,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "build": "node tools/build.mjs",
-    "vendor": "esbuild tools/codemirror-entry.js --bundle --format=esm --minify --outfile=sim/vendor/codemirror.js"
+    "vendor": "esbuild tools/codemirror-entry.js --bundle --format=esm --minify --outfile=app/vendor/codemirror.js"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.20.4",

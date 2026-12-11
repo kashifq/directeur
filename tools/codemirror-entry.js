@@ -1,4 +1,4 @@
-// Bundled once into sim/vendor/codemirror.js (npm run vendor) so the site needs no build step.
+// Bundled once into app/vendor/codemirror.js (npm run vendor) so the site needs no build step.
 // A lean setup: no line numbers or fold gutter, to leave room for the text.
 import { EditorView, keymap, hoverTooltip, drawSelection, highlightActiveLine, highlightSpecialChars } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";

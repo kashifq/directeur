@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Directeur</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script type="importmap">
+{ "imports": {
+  "@garmin/fitsdk": "https://cdn.jsdelivr.net/npm/@garmin/fitsdk@21.223.0/src/index.js",
+  "js-yaml": "https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.mjs"
+} }
+</script>
+<style>
+  :root { --ink: #111; --dim: #6b6b6b; --line: #e3e3e3; --bg: #f6f6f4; --accent: #1d6fd1; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 10px 20px; border-bottom: 1px solid var(--line); background: #fff; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; position: sticky; top: 0; z-index: 1000; }
+  header h1 { font-size: 18px; margin: 0 6px 0 0; }
+  header .code { display: flex; gap: 6px; align-items: center; }
+  header .code input { width: 110px; }
+  #localNote { color: #9a6200; font-size: 12px; }
+  .modes { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .modes button { border: 0; border-radius: 0; padding: 7px 14px; background: #fff; }
+  .modes button[aria-selected=true] { background: #111; color: #fff; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 470px; gap: 16px; padding: 16px 20px; align-items: start; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  .panel + .panel { margin-top: 12px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); margin: 0 0 8px; }
+  label { color: var(--dim); font-size: 12px; }
+  select, input[type=text], input[type=number], button { font: inherit; }
+  select, input[type=text], input[type=number] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .msg { font-size: 12px; margin-top: 6px; white-space: pre-wrap; }
+  .msg.err { color: #b3261e; } .msg.warn { color: #9a6200; } .msg.ok { color: #1f8a4c; }
+  .hint { color: var(--dim); font-size: 12px; margin: 6px 0 0; }
+  #map { height: 400px; border-radius: 6px; }
+  .chartWrap { position: relative; }
+  #tip { position: absolute; pointer-events: none; background: rgba(17,17,17,.88); color: #fff; font-size: 12px; padding: 6px 8px; border-radius: 6px; white-space: nowrap; display: none; z-index: 5; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--dim); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .transport { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+  .transport input[type=range] { flex: 1; }
+  #clock { font-variant-numeric: tabular-nums; min-width: 120px; text-align: right; color: var(--dim); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  tr { cursor: pointer; } tr:hover { background: #f3f7fd; } tr.near { background: #eaf2fd; }
+  td.t { font-variant-numeric: tabular-nums; color: var(--dim); width: 64px; }
+  td.km { font-variant-numeric: tabular-nums; color: var(--dim); width: 62px; }
+  td.k { width: 18px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; }
+  #alertsWrap { max-height: 300px; overflow: auto; }
+  .side { display: grid; grid-template-columns: 310px 1fr; gap: 12px; align-items: start; }
+  .device { background: #1b1b1b; border-radius: 22px; padding: 14px 14px 26px; box-shadow: 0 6px 18px rgba(0,0,0,.18); width: 310px; }
+  .device canvas { display: block; border-radius: 4px; }
+  .device .cap { color: #aaa; font-size: 11px; text-align: center; margin-top: 10px; }
+  .stats { display: grid; grid-template-columns: 1fr; gap: 4px; font-size: 13px; }
+  .stats div { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--line); padding: 2px 0; gap: 8px; }
+  .stats b { font-variant-numeric: tabular-nums; text-align: right; }
+  .tabs { display: flex; gap: 4px; margin: 0 0 6px; }
+  .tabs button { font-size: 12px; padding: 4px 10px; font-family: ui-monospace, Menlo, monospace; }
+  .tabs button[aria-selected=true] { background: #111; color: #fff; border-color: #111; }
+  .ed .cm-editor { max-height: 440px; }
+  .cm-doc { padding: 6px 8px; max-width: 320px; font: 12px/1.4 system-ui, sans-serif; }
+  pre#compiled { font: 11.5px/1.45 ui-monospace, Menlo, monospace; background: #f6f6f4; padding: 8px; border-radius: 6px; white-space: pre-wrap; margin: 6px 0 0; }
+  details summary { cursor: pointer; color: var(--dim); font-size: 12px; margin-top: 8px; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; padding: 16px; width: 380px; }
+  dialog h3 { margin: 0 0 8px; font-size: 15px; }
+  dialog input[type=text] { width: 100%; }
+  dialog label { display: block; margin: 8px 0 4px; }
+  .pin { background: #7b3fbf; color: #fff; border-radius: 10px; padding: 1px 6px; font-size: 11px; white-space: nowrap; border: 1px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  [hidden] { display: none !important; }
+  @media (max-width: 1250px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Directeur</h1>
+  <div class="code">
+    <label for="planCode">plan</label>
+    <input type="text" id="planCode" value="sqo56v">
+    <button id="planFetch" title="Load this plan (your edits in this browser if any)">Load</button>
+    <button id="planReset" title="Discard this browser's edits and load the published plan">Reset to repo</button>
+  </div>
+  <span id="localNote" hidden>● your edits in this browser, not published</span>
+  <div class="modes" role="tablist">
+    <button role="tab" id="modeRoute" aria-selected="true">Route plan</button>
+    <button role="tab" id="modeReplay" aria-selected="false">Replay a ride</button>
+  </div>
+</header>
+
+<main>
+  <section>
+    <!-- Route plan -->
+    <div id="routeView">
+      <div class="panel">
+        <div class="row">
+          <select id="routeSelect" class="grow" aria-label="Route">
+            <option value="../samples/route-hilly.gpx">Sample route: hilly, 89 km, +1,260 m</option>
+          </select>
+          <label>or <input type="file" id="routeFile" accept=".gpx,.fit,.gz"></label>
+        </div>
+        <div class="msg" id="routeMsg"></div>
+      </div>
+      <div class="panel"><div id="map"></div></div>
+      <div class="panel chartWrap" id="profileWrap">
+        <canvas id="profile"></canvas>
+        <div class="legend" id="profileLegend"></div>
+        <p class="hint"><b>Hover</b> to see the Edge screen at that point. <b>Click</b> the profile or the route to add an event; <b>drag</b> across the profile to add a power band.</p>
+      </div>
+    </div>
+
+    <!-- Replay a ride -->
+    <div id="replayView" hidden>
+      <div class="panel">
+        <div class="row">
+          <select id="rideSelect" class="grow" aria-label="Ride">
+            <option value="../samples/endurance-5h.csv.gz">Sample ride: hilly solo, 5 h, 89 km, +1,330 m (same route as the sample route)</option>
+            <option value="../samples/steady-4h.csv.gz">Sample ride: steady solo, 4 h, 84 km, +670 m</option>
+          </select>
+          <label>or <input type="file" id="rideFile" accept=".fit,.gz,.csv"></label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label for="autoAck">Fuel LAP presses</label>
+          <select id="autoAck">
+            <option value="">only real LAP presses in the ride</option>
+            <option value="60">assume I ate 1 min after each prompt</option>
+            <option value="180" selected>assume I ate 3 min after each prompt</option>
+            <option value="600">assume I ate 10 min after each prompt</option>
+          </select>
+        </div>
+        <div class="msg" id="rideMsg"></div>
+      </div>
+      <div class="panel chartWrap" id="timelineWrap">
+        <canvas id="timeline"></canvas>
+        <div class="legend">
+          <span><i style="background:#333"></i>30 s power</span>
+          <span><i style="background:#d62828"></i>ceiling · over ceiling / HTFU / band alert</span>
+          <span><i style="background:#e08a00"></i>actionable VI (20 min) · fuel prompt</span>
+          <span><i style="background:#1f8a4c"></i>ate (LAP)</span>
+          <span><i style="background:#1d6fd1"></i>drink</span>
+          <span><i style="background:#7b3fbf"></i>event · band</span>
+          <span><i style="background:#ececec"></i>altitude</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shared: transport and alerts -->
+    <div class="panel">
+      <div class="transport">
+        <button id="play" class="primary">▶ Play</button>
+        <select id="speed" aria-label="Playback speed">
+          <option value="30">30×</option><option value="60" selected>60×</option><option value="300">300×</option><option value="900">900×</option>
+        </select>
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Position in the ride">
+        <span id="clock">0:00:00</span>
+      </div>
+      <h2 style="margin-top:14px" id="alertsTitle">Alerts</h2>
+      <div id="alertsWrap"><table><tbody id="alerts"></tbody></table></div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="side">
+      <div class="device">
+        <canvas id="screen"></canvas>
+        <div class="cap">Edge 1040 · LAP = I ate</div>
+      </div>
+      <div class="panel">
+        <h2 id="statsTitle">Estimate</h2>
+        <div class="stats" id="stats"></div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tabPlan" aria-selected="true">current.yaml</button>
+        <button role="tab" id="tabRider" aria-selected="false">rider.yaml</button>
+      </div>
+      <div id="edPlan" class="ed"></div>
+      <div id="edRider" class="ed" hidden></div>
+      <div class="msg" id="planMsg"></div>
+      <p class="hint">Ctrl-Space for suggestions; hover a key for what it does. Every edit re-runs both modes.</p>
+      <div class="row" style="margin-top:8px">
+        <button id="dlPlan">Download current.yaml</button>
+        <button id="dlRider">Download rider.yaml</button>
+      </div>
+      <details>
+        <summary>Compiled for the Edge (DP1)</summary>
+        <pre id="compiled"></pre>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<div id="tip"></div>
+
+<dialog id="addDlg">
+  <form method="dialog">
+    <h3>Add event</h3>
+    <div class="row">
+      <label style="margin:0">at <input type="number" id="addKm" step="0.1" min="0" style="width:90px"> km</label>
+      <span class="hint" id="addWhen" style="margin:0"></span>
+    </div>
+    <label for="addType">Type</label>
+    <select id="addType">
+      <option value="eat">eat</option><option value="drink">drink</option><option value="water">water / shop</option>
+      <option value="control">control</option><option value="note" selected>note</option>
+    </select>
+    <label for="addText">Text (shown on the Edge)</label>
+    <input type="text" id="addText" maxlength="40" placeholder="e.g. Café at Roundwood">
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button value="cancel">Cancel</button>
+      <button value="ok" class="primary" id="addOk">Add</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="bandDlg">
+  <form method="dialog">
+    <h3>Add power band</h3>
+    <p class="hint" id="bandInfo" style="margin-top:0"></p>
+    <div class="row">
+      <label style="margin:0">from <input type="number" id="bandFrom" step="0.1" min="0" style="width:80px"> km</label>
+      <label style="margin:0">to <input type="number" id="bandTo" step="0.1" min="0" style="width:80px"> km</label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label style="margin:0"><input type="number" id="bandLow" step="5" style="width:80px"> –</label>
+      <label style="margin:0"><input type="number" id="bandHigh" step="5" style="width:80px"> W</label>
+      <select id="bandType" aria-label="Band type"><option>steady</option><option>climb</option><option>hard</option><option>recover</option></select>
+    </div>
+    <label for="bandLabel">Label (shown on the Edge when you get there)</label>
+    <input type="text" id="bandLabel" maxlength="24" placeholder="e.g. Sally Gap">
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button value="cancel">Cancel</button>
+      <button value="ok" class="primary" id="bandOk">Add band</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
